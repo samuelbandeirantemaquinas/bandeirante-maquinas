@@ -224,7 +224,7 @@ function labelCondicaoPagamento(v){
   const extra=(typeof CONDICOES_PGTO_EXTRA!=='undefined'?CONDICOES_PGTO_EXTRA:[]).find(c=>valorCondicao(c)===v);
   if(extra) return extra.nome;
   const m=/^(\d+)x$/.exec(v);
-  if(m) return m[1]+'x mensais ('+TAXA_JUROS_MENSAL+'% a.m.)';
+  if(m) return m[1]+'x mensais';
   if(v==='7 dias') return '7 dias (sem juros)';
   if(v==='15 dias') return '15 dias (sem juros)';
   if(v==='20% Sinal + Saldo à vista') return '20% Sinal - Saldo à vista';
@@ -236,7 +236,7 @@ function textoCondicaoSelecionada(selId, valor){
     const el=document.getElementById(selId);
     if(el && el.selectedIndex>=0 && el.value===valor){
       const t=(el.options[el.selectedIndex].text||'').trim();
-      if(t && !/^—/.test(t)) return t;
+      if(t && !/^—/.test(t)) return t.replace(/\s*\(\s*[\d.,]+\s*%\s*a\.?\s*m\.?\s*\)/i,'').trim();
     }
   }catch(e){}
   return labelCondicaoPagamento(valor);
@@ -484,18 +484,20 @@ const ADAPTS_DB = [
 
   // ========= JOHN DEERE =========
   {marca:'jd',modelo:'5055E / 5065E / 5075E / 5085 GI/GII',estrutura:'1450',adaptador:'074094',joystick:'064585',obs:'3 Cil — Centro Fechado'},
-  {marca:'jd',modelo:'5055 / 5065 / 5075 / 5085 GI/GII',estrutura:'1450',adaptador:'057067',joystick:'064216',obs:'Centro Fechado'},
-  {marca:'jd',modelo:'5055 / 5065 / 5075',estrutura:'1450',adaptador:'057067',joystick:'064216',obs:'Centro Fechado'},
+  {marca:'jd',modelo:'5055 / 5065 / 5075 / 5085 GI/GII',estrutura:'1450',adaptador:'074094',joystick:'064585',obs:'Centro Fechado'},
+  {marca:'jd',modelo:'5055 / 5065 / 5075',estrutura:'1450',adaptador:'074094',joystick:'064585',obs:'Centro Fechado'},
   {marca:'jd',modelo:'5060E / 5070E / 5080E',estrutura:'1450',adaptador:'057653',joystick:'064585',obs:'3 Cil — Centro Fechado'},
-  {marca:'jd',modelo:'5603 / 5605 / 5705 / 5078 / 5085 / 5090',estrutura:'1450',adaptador:'056373',joystick:'064216',obs:'Centro Fechado'},
+  {marca:'jd',modelo:'5603 / 5605 / 5705 / 5078 / 5085 / 5090',estrutura:'1450',adaptador:'056373',joystick:'064216',obs:'4 Cil — Centro Fechado'},
+  {marca:'jd',modelo:'5603 / 5605 / 5705 / 5078 / 5085 / 5090',estrutura:'1550',adaptador:'056373',joystick:'064216',obs:'4 Cil — Centro Fechado'},
   {marca:'jd',modelo:'5080E',estrutura:'1450',adaptador:'057653',joystick:'064585',obs:'3 Cil — Centro Fechado'},
   {marca:'jd',modelo:'5105',estrutura:'1450',adaptador:'057653',joystick:'',obs:''},
   {marca:'jd',modelo:'6100 / 6110 / 6115 / 6125 / 6415',estrutura:'1550',adaptador:'057592',joystick:'066379',obs:'4 Cil Load Sense'},
-  {marca:'jd',modelo:'6300 / 6405',estrutura:'1450',adaptador:'018817',joystick:'066379',obs:'Load Sense'},
+  {marca:'jd',modelo:'6300 / 6405',estrutura:'1450',adaptador:'018817',joystick:'066379',obs:'Load Sense · Joystick 066379 ou 064598'},
+  {marca:'jd',modelo:'6300 / 6405',estrutura:'1550',adaptador:'018817',joystick:'066379',obs:'Load Sense · Joystick 066379 ou 064598'},
   {marca:'jd',modelo:'6130J / 6130M / 6150M / 6145 / 6165 / 6615 / 7515',estrutura:'1950',adaptador:'18430.4000',joystick:'066379',obs:'6 Cil · Load Sense'},
   {marca:'jd',modelo:'6170J / 6180J / 6190J / 6170M / 6210M',estrutura:'2200',adaptador:'16425.3000',joystick:'066379',obs:'Load Sense · 6 Cil'},
-  {marca:'jd',modelo:'7505 / 7500',estrutura:'1950',adaptador:'16407.3000',joystick:'066379',obs:'Estrutura 1950 pinada · Load Sense'},
-  {marca:'jd',modelo:'6135M',estrutura:'1950',adaptador:'',joystick:'066379',obs:'Load Sense'},
+  {marca:'jd',modelo:'7505 / 7500',estrutura:'2200',adaptador:'16407.3000',joystick:'066379',obs:'Estrutura 2200 pinada · 6 Cil · Load Sense'},
+  {marca:'jd',modelo:'6135M',estrutura:'1950',adaptador:'18430.4000',joystick:'066379',obs:'Load Sense'},
   {marca:'jd',modelo:'6500 / 6600 / 6605',estrutura:'1550',adaptador:'063921',joystick:'066379',obs:'Load Sense'},
 
   {marca:'jd',modelo:'6135M — 2200',estrutura:'2200',adaptador:'16407.3000',joystick:'066379',obs:'Load Sense'},
@@ -553,8 +555,8 @@ const ADAPTS_DB = [
   {marca:'fnh',modelo:'TT.75',estrutura:'hx1450auto',adaptador:'',joystick:'',obs:'75cv · Pneu dianteiro 8.0X16'},
   {marca:'fnh',modelo:'T4.75',estrutura:'hx1450auto',adaptador:'',joystick:'',obs:'75cv · Pneu dianteiro 380/70 R20'},
   {marca:'fnh',modelo:'TT3840/TT3840F',estrutura:'hx1450auto',adaptador:'',joystick:'',obs:''},
-  {marca:'jd',modelo:'5060E',estrutura:'hx1450auto',adaptador:'',joystick:'',obs:'60cv'},
-  {marca:'jd',modelo:'5070E',estrutura:'hx1450auto',adaptador:'',joystick:'',obs:'70cv'},
+  {marca:'jd',modelo:'5060E',estrutura:'hx1450auto',adaptador:'078368',joystick:'064585',obs:'60cv · 3 Cil — Centro Fechado'},
+  {marca:'jd',modelo:'5070E',estrutura:'hx1450auto',adaptador:'078368',joystick:'064585',obs:'70cv · 3 Cil — Centro Fechado'},
   {marca:'mf',modelo:'4305',estrutura:'hx1450auto',adaptador:'',joystick:'',obs:'57cv'},
   {marca:'mf',modelo:'4306',estrutura:'hx1450auto',adaptador:'',joystick:'',obs:'67cv'},
   {marca:'mf',modelo:'255 Advanced',estrutura:'hx1450auto',adaptador:'',joystick:'064600',obs:''},
