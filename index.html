@@ -4882,9 +4882,12 @@ async function renderAdmin(){
               <div style="font-size:13px;font-weight:600">${v.nome}</div>
               <div style="font-size:11px;color:var(--text2)">${v.email}</div>
             </div>
-            <button class="btn btn-sm" style="color:#c0392b;border-color:#c0392b" onclick="removerVendedor('${v.id}')">
-              <i class="ti ti-trash"></i>
-            </button>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-sm" title="Voltar a senha para a padrão" onclick="redefinirSenhaVendedor('${v.id}','${String(v.email||'').replace(/'/g,'')}')"><i class="ti ti-key"></i> Redefinir senha</button>
+              <button class="btn btn-sm" style="color:#c0392b;border-color:#c0392b" onclick="removerVendedor('${v.id}')">
+                <i class="ti ti-trash"></i>
+              </button>
+            </div>
           </div>`).join('')}
         </div>
         <div class="card" style="margin-top:.5rem;padding:.75rem 1rem">
@@ -5709,11 +5712,22 @@ async function adicionarVendedor(){
   const email=document.getElementById('new-vend-email')?.value?.trim();
   if(!nome||!email){toast('Preencha nome e e-mail.');return;}
   try{
-    await sbPost('vendedores',{nome,email,ativo:true});
-    toast('✓ Vendedor adicionado!');
+    const existente=await buscarVendedorPorEmail(email);
+    if(existente && existente.ativo!==false){toast('Já existe um vendedor com esse e-mail.');return;}
+    if(existente) await sbReq('PATCH','vendedores','id=eq.'+existente.id,{nome,ativo:true});
+    else await sbPost('vendedores',{nome,email,ativo:true});
+    toast('✓ Vendedor adicionado! Senha inicial: '+SENHA_PADRAO_NOVO);
     await loadVendedores();
     renderAdmin();
   }catch(e){toast('Erro ao adicionar vendedor.');}
+}
+
+async function redefinirSenhaVendedor(id,email){
+  if(!confirm('Voltar a senha deste vendedor para a padrão ('+SENHA_PADRAO_NOVO+')?'))return;
+  try{
+    await sbReq('PATCH','vendedores','id=eq.'+id,{senha_hash:await hashSenha(email,SENHA_PADRAO_NOVO)});
+    toast('✓ Senha redefinida para '+SENHA_PADRAO_NOVO);
+  }catch(e){toast('Erro ao redefinir: '+(e.message||'a coluna "senha_hash" existe no Supabase?'));}
 }
 
 async function removerVendedor(id){
@@ -5902,7 +5916,33 @@ function mostrarErroLogin(msg){
   el.style.display='block';
 }
 
-function fazerLogin(){
+// ---- LOGIN COM VENDEDORES DO BANCO ----
+// Senha inicial de qualquer vendedor novo (cadastrado no Admin). Senha trocada fica no banco (senha_hash), vale em qualquer aparelho.
+const SENHA_PADRAO_NOVO = 'bandeirante2026';
+async function hashSenha(email, senha){
+  const data = new TextEncoder().encode('bandeirante|'+String(email).toLowerCase()+'|'+senha);
+  const buf = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+// Retorna: undefined = banco indisponível; null = não cadastrado; objeto = registro (preferindo o ativo)
+async function buscarVendedorPorEmail(email){
+  try{
+    const rows = await sbGet('vendedores','email=ilike.'+encodeURIComponent(email)+'&limit=20');
+    if(!Array.isArray(rows)) return undefined;
+    const iguais = rows.filter(v=>String(v.email||'').toLowerCase()===email.toLowerCase());
+    if(!iguais.length) return null;
+    return iguais.find(v=>v.ativo!==false) || iguais[0];
+  }catch(e){ console.warn('Login: banco indisponível, usando cadastro local.', e); return undefined; }
+}
+async function senhaConfere(email, senha, row, loginFixo){
+  if(row && row.senha_hash){
+    try{ return (await hashSenha(email, senha)) === row.senha_hash; }catch(e){ return false; }
+  }
+  if(loginFixo) return senhaAtual(loginFixo)===senha;
+  return senha===SENHA_PADRAO_NOVO;
+}
+
+async function fazerLogin(){
   const email=(document.getElementById('login-email')?.value||'').trim().toLowerCase();
   const senha=document.getElementById('login-senha')?.value||'';
   const erroEl=document.getElementById('login-erro');
@@ -5910,12 +5950,17 @@ function fazerLogin(){
 
   if(!email||!senha){mostrarErroLogin('Preencha e-mail e senha.');return;}
 
-  const login=LOGINS.find(l=>l.email.toLowerCase()===email);
-  if(!login || senhaAtual(login)!==senha){mostrarErroLogin('E-mail ou senha inválidos.');return;}
+  const loginFixo=LOGINS.find(l=>l.email.toLowerCase()===email);
+  const row=await buscarVendedorPorEmail(email);
+  if(row && row.ativo===false){mostrarErroLogin('Acesso desativado. Fale com o administrador.');return;}
+  if(!loginFixo && !row){mostrarErroLogin('E-mail ou senha inválidos.');return;}
+  if(!(await senhaConfere(email,senha,row||null,loginFixo))){mostrarErroLogin('E-mail ou senha inválidos.');return;}
 
-  currentUser={id:email,email:login.email};
-  currentPerfil={nome:login.nome,role:login.role};
-  try{localStorage.setItem('bandeirante_login_email',login.email);}catch(e){}
+  const nome = loginFixo?.nome || row?.nome || email;
+  const role = loginFixo?.role || (row?.role==='admin'?'admin':'vendedor');
+  currentUser={id:email,email:loginFixo?.email||row?.email||email};
+  currentPerfil={nome,role};
+  try{localStorage.setItem('bandeirante_login_email',currentUser.email);}catch(e){}
 
   entrarNoApp();
 }
@@ -5958,9 +6003,10 @@ function abrirTrocarSenha(){
   setTimeout(()=>document.getElementById('ts-atual')?.focus(),100);
 }
 
-function confirmarTrocaSenha(){
-  const login=LOGINS.find(l=>l.email.toLowerCase()===currentUser.email.toLowerCase());
-  if(!login)return;
+async function confirmarTrocaSenha(){
+  if(!currentUser)return;
+  const email=currentUser.email.toLowerCase();
+  const loginFixo=LOGINS.find(l=>l.email.toLowerCase()===email);
   const atual=document.getElementById('ts-atual')?.value||'';
   const nova=document.getElementById('ts-nova')?.value||'';
   const confirma=document.getElementById('ts-confirma')?.value||'';
@@ -5968,13 +6014,24 @@ function confirmarTrocaSenha(){
   const erro=(msg)=>{if(erroEl){erroEl.textContent=msg;erroEl.style.display='block';}};
   if(erroEl)erroEl.style.display='none';
 
-  if(senhaAtual(login)!==atual){erro('Senha atual incorreta.');return;}
+  const row=await buscarVendedorPorEmail(email);
+  if(!(await senhaConfere(email,atual,row||null,loginFixo))){erro('Senha atual incorreta.');return;}
   if(nova.length<6){erro('A nova senha deve ter pelo menos 6 caracteres.');return;}
   if(nova!==confirma){erro('As senhas não coincidem.');return;}
 
-  try{localStorage.setItem('bandeirante_senha_'+login.email.toLowerCase(),nova);}catch(e){}
-  document.getElementById('modal-troca-senha')?.remove();
-  toast('✓ Senha alterada com sucesso!');
+  try{
+    const hash=await hashSenha(email,nova);
+    if(row) await sbReq('PATCH','vendedores','id=eq.'+row.id,{senha_hash:hash});
+    else await sbPost('vendedores',{nome:currentPerfil?.nome||email,email:currentUser.email,ativo:true,senha_hash:hash});
+    try{localStorage.removeItem('bandeirante_senha_'+email);}catch(e){}
+    document.getElementById('modal-troca-senha')?.remove();
+    toast('✓ Senha alterada com sucesso!');
+  }catch(e){
+    console.error('Erro ao salvar senha no banco:',e);
+    // Contingência (como era antes): vale só neste aparelho
+    if(loginFixo){ try{localStorage.setItem('bandeirante_senha_'+email,nova);}catch(_){} }
+    erro('Não foi possível salvar a senha no banco (a coluna "senha_hash" existe?). Ela vale só neste aparelho.');
+  }
 }
 
 function entrarNoApp(){
@@ -6053,12 +6110,15 @@ window.addEventListener('DOMContentLoaded',()=>{
   try{
     const emailSalvo=localStorage.getItem('bandeirante_login_email');
     if(emailSalvo){
-      const login=LOGINS.find(l=>l.email.toLowerCase()===emailSalvo.toLowerCase());
-      if(login){
-        currentUser={id:login.email,email:login.email};
-        currentPerfil={nome:login.nome,role:login.role};
+      (async()=>{
+        const loginFixo=LOGINS.find(l=>l.email.toLowerCase()===emailSalvo.toLowerCase());
+        const row=await buscarVendedorPorEmail(emailSalvo);
+        if(row && row.ativo===false){ try{localStorage.removeItem('bandeirante_login_email');}catch(e){} return; }
+        if(!loginFixo && !row) return;
+        currentUser={id:emailSalvo,email:loginFixo?.email||row?.email||emailSalvo};
+        currentPerfil={nome:loginFixo?.nome||row?.nome||emailSalvo,role:loginFixo?.role||(row?.role==='admin'?'admin':'vendedor')};
         entrarNoApp();
-      }
+      })();
     }
   }catch(e){}
 });
