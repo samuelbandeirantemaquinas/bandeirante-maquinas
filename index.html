@@ -157,28 +157,28 @@ button{font-family:inherit;cursor:pointer;border:none;outline:none}
 <nav class="bottom-nav" style="display:none"></nav>
 <div class="toast" id="toast"></div>
 <div style="display:none">
-  <img id="_paleteira" src="img/paleteira.png" style="display:none">
-  <img id="_rasthor_r13hy" src="img/rasthor_r13hy.png">
-  <img id="_rasthor_r11hy" src="img/rasthor_r13hy.png">
-  <img id="_rasthor_r9hd" src="img/rasthor_r9hd.jpg">
-  <img id="_rasthor_r7hd" src="img/rasthor_r7hd.jpg">  <img id="_rasthor_r6hd" src="img/rasthor_r6hd.png">
-  <img id="_rasthor_r5hd_hy" src="img/rasthor_r5hd_hy.png">
-  <img id="_rasthor_r5hd" src="img/rasthor_r5hd.jpg">
-  <img id="_rasthor_r4hd" src="img/rasthor_r4hd.png">
-  <img id="_garfosilagem" src="img/garfosilagem.png">
-  <img id="_garrafeno" src="img/garrafeno.png">
-  <img id="_conchagarra" src="img/conchagarra.png">
-  <img id="_enleirador195" src="img/enleirador195.png">
-  <img id="_enleirador265" src="img/enleirador265.png">
-  <img id="_garfotoragarra" src="img/garfotoragarra.png">
-  <img id="_garfotora" src="img/garfotora.png">
+  <img id="_paleteira" src="paleteira.png" style="display:none">
+  <img id="_rasthor_r13hy" src="rasthor_r13hy.png">
+  <img id="_rasthor_r11hy" src="rasthor_r13hy.png">
+  <img id="_rasthor_r9hd" src="rasthor_r9hd.jpg">
+  <img id="_rasthor_r7hd" src="rasthor_r7hd.jpg">  <img id="_rasthor_r6hd" src="rasthor_r6hd.png">
+  <img id="_rasthor_r5hd_hy" src="rasthor_r5hd_hy.png">
+  <img id="_rasthor_r5hd" src="rasthor_r5hd.jpg">
+  <img id="_rasthor_r4hd" src="rasthor_r4hd.png">
+  <img id="_garfosilagem" src="garfosilagem.png">
+  <img id="_garrafeno" src="garrafeno.png">
+  <img id="_conchagarra" src="conchagarra.png">
+  <img id="_enleirador195" src="enleirador195.png">
+  <img id="_enleirador265" src="enleirador265.png">
+  <img id="_garfotoragarra" src="garfotoragarra.png">
+  <img id="_garfotora" src="garfotora.png">
 
-  <img id="_hexline" src="img/hexline.png">
-  <img id="_joystick" src="img/joystick.png">
-  <img id="_adaptador" src="img/adaptador.png">
-  <img id="_lamina" src="img/lamina.png">
-  <img id="_concha" src="img/concha.png">
-  <img id="_bag" src="img/bag.png">
+  <img id="_hexline" src="hexline.png">
+  <img id="_joystick" src="joystick.png">
+  <img id="_adaptador" src="adaptador.png">
+  <img id="_lamina" src="lamina.png">
+  <img id="_concha" src="concha.png">
+  <img id="_bag" src="bag.png">
 </div>
 
 </div><!-- /main-app -->
@@ -308,7 +308,7 @@ async function removerDocumentoUtil(path){
   await loadDocumentosUteis();
 }
 
-const IMG_PLAINA_TRASEIRA = 'img/p_0e843b26.jpg';
+const IMG_PLAINA_TRASEIRA = 'p_0e843b26.jpg';
 async function loadCategorias(){
   try{
     const rows = await sbGet('categorias', 'ativo=eq.true&order=nome.asc');
@@ -674,7 +674,7 @@ function senhaAtual(login){
 // loadProdutos original para poder ser reaproveitado tanto no caminho normal
 // (dados ao vivo) quanto no caminho de contingência (cache local).
 // Foto do Aerodrill 1.4 Cafeeiro — aplicada pelo nome do produto (o cadastro vem do Admin/banco).
-const IMG_AERODRILL_14 = 'img/p_746d268e.jpg';
+const IMG_AERODRILL_14 = 'p_746d268e.jpg';
 function aplicarImgAerodrill(){
   try{
     [AERADORES, ...Object.values(PRODUTOS_POR_CATEGORIA||{})].forEach(arr=>{
@@ -892,7 +892,7 @@ function fmt(v){return v===0?'—':moeda(v);}
 // em várias imagens cadastradas no sistema. JPEG começa com "/9j/", PNG com "iVBOR".
 function imgFmt(dataUri){
   if(!dataUri) return 'PNG';
-  if(typeof dataUri==='string' && !dataUri.startsWith('data:') && /^img\//.test(dataUri)){
+  if(typeof dataUri==='string' && !dataUri.startsWith('data:') && IMG_SET.has(dataUri)){
     const d=IMG_CACHE[dataUri]; if(d) return imgFmt(d);
     return /\.jpe?g$/i.test(dataUri) ? 'JPEG' : 'PNG';
   }
@@ -902,8 +902,9 @@ function imgFmt(dataUri){
 // ---- IMAGENS EM ARQUIVO (pasta img/) ----
 // As fotos ficam em arquivos separados (o navegador guarda no aparelho). Para os PDFs o jsPDF precisa do
 // conteúdo da imagem, então elas são baixadas em segundo plano para IMG_CACHE; a geração de PDF espera isso terminar.
-const IMG_FILES = ["img/paleteira.png", "img/rasthor_r13hy.png", "img/rasthor_r9hd.jpg", "img/rasthor_r7hd.jpg", "img/rasthor_r6hd.png", "img/rasthor_r5hd_hy.png", "img/rasthor_r5hd.jpg", "img/rasthor_r4hd.png", "img/garfosilagem.png", "img/garrafeno.png", "img/conchagarra.png", "img/enleirador195.png", "img/enleirador265.png", "img/garfotoragarra.png", "img/garfotora.png", "img/hexline.png", "img/joystick.png", "img/adaptador.png", "img/lamina.png", "img/concha.png", "img/bag.png", "img/p_0e843b26.jpg", "img/p_746d268e.jpg", "img/p_2bf83365.jpg", "img/p_0f8486fd.png", "img/p_5eba686d.jpg", "img/p_8b3198b0.jpg", "img/p_3f108b99.jpg", "img/p_ddb24970.jpg", "img/p_52840a52.jpg", "img/p_a0407fea.jpg", "img/p_50a5aa1f.jpg", "img/p_6cc86591.jpg", "img/p_d9de742e.jpg", "img/p_86c69ba2.jpg", "img/p_0241a8f4.jpg", "img/p_775a7977.png", "img/p_bef46914.png", "img/p_03b2d8d8.png"];
+const IMG_FILES = ["paleteira.png", "rasthor_r13hy.png", "rasthor_r9hd.jpg", "rasthor_r7hd.jpg", "rasthor_r6hd.png", "rasthor_r5hd_hy.png", "rasthor_r5hd.jpg", "rasthor_r4hd.png", "garfosilagem.png", "garrafeno.png", "conchagarra.png", "enleirador195.png", "enleirador265.png", "garfotoragarra.png", "garfotora.png", "hexline.png", "joystick.png", "adaptador.png", "lamina.png", "concha.png", "bag.png", "p_0e843b26.jpg", "p_746d268e.jpg", "p_2bf83365.jpg", "p_0f8486fd.png", "p_5eba686d.jpg", "p_8b3198b0.jpg", "p_3f108b99.jpg", "p_ddb24970.jpg", "p_52840a52.jpg", "p_a0407fea.jpg", "p_50a5aa1f.jpg", "p_6cc86591.jpg", "p_d9de742e.jpg", "p_86c69ba2.jpg", "p_0241a8f4.jpg", "p_775a7977.png", "p_bef46914.png", "p_03b2d8d8.png"];
 const IMG_CACHE = {};
+const IMG_SET = new Set(IMG_FILES);
 let IMG_PRONTAS = Promise.resolve();
 function precarregarImagens(){
   const um = url => fetch(url).then(r=>{ if(!r.ok) throw new Error(r.status); return r.blob(); })
@@ -920,7 +921,7 @@ function precarregarImagens(){
     if(!API || API.__imgPatch) return;
     const orig = API.addImage; API.__imgPatch = true;
     API.addImage = function(img, ...rest){
-      if(typeof img==='string' && /^img\//.test(img)){
+      if(typeof img==='string' && IMG_SET.has(img)){
         const d = IMG_CACHE[img];
         if(!d){ console.warn('Imagem ainda não disponível para o PDF:',img); return this; }
         img = d; if(typeof rest[0]==='string') rest[0] = imgFmt(d);
@@ -1124,7 +1125,7 @@ function renderHome(){
     <!-- Carregadores Frontais -->
     <div onclick="linhaCarregadores()" style="display:flex;align-items:center;gap:16px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.1rem 1.25rem;margin-bottom:12px;cursor:pointer;box-shadow:var(--shadow);transition:all .15s">
       <div style="width:52px;height:52px;border-radius:var(--radius);background:#E6F1FB;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden">
-        <img src="img/p_2bf83365.jpg" style="width:52px;height:52px;object-fit:cover">
+        <img src="p_2bf83365.jpg" style="width:52px;height:52px;object-fit:cover">
       </div>
       <div style="flex:1">
         <div style="font-size:15px;font-weight:700;color:var(--text)">Carregadores Frontais</div>
@@ -1136,7 +1137,7 @@ function renderHome(){
     <!-- Preparo de Solo -->
     <div onclick="linhaSolo()" style="display:flex;align-items:center;gap:16px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.1rem 1.25rem;margin-bottom:12px;cursor:pointer;box-shadow:var(--shadow);transition:all .15s">
       <div style="width:52px;height:52px;border-radius:var(--radius);background:#EAF3DE;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden">
-        <img src="img/p_0f8486fd.png" style="width:52px;height:52px;object-fit:cover">
+        <img src="p_0f8486fd.png" style="width:52px;height:52px;object-fit:cover">
       </div>
       <div style="flex:1">
         <div style="font-size:15px;font-weight:700;color:var(--text)">Preparo de Solo</div>
@@ -1148,7 +1149,7 @@ function renderHome(){
     <!-- Transporte de Grãos -->
     <div onclick="linhaTransporte()" style="display:flex;align-items:center;gap:16px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.1rem 1.25rem;margin-bottom:12px;cursor:pointer;box-shadow:var(--shadow);transition:all .15s">
       <div style="width:52px;height:52px;border-radius:var(--radius);background:#FAEEDA;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden">
-        <img src="img/p_5eba686d.jpg" style="width:52px;height:52px;object-fit:cover">
+        <img src="p_5eba686d.jpg" style="width:52px;height:52px;object-fit:cover">
       </div>
       <div style="flex:1">
         <div style="font-size:15px;font-weight:700;color:var(--text)">Carretas Graneleiras</div>
@@ -1160,7 +1161,7 @@ function renderHome(){
     <!-- Aeradores -->
     <div onclick="linhaAerador()" style="display:flex;align-items:center;gap:16px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.1rem 1.25rem;margin-bottom:12px;cursor:pointer;box-shadow:var(--shadow);transition:all .15s">
       <div style="width:52px;height:52px;border-radius:var(--radius);background:#EAF3DE;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden">
-        <img src="img/p_8b3198b0.jpg" style="width:52px;height:52px;object-fit:cover">
+        <img src="p_8b3198b0.jpg" style="width:52px;height:52px;object-fit:cover">
       </div>
       <div style="flex:1">
         <div style="font-size:15px;font-weight:700;color:var(--text)">Aeradores</div>
@@ -1172,7 +1173,7 @@ function renderHome(){
     <!-- Plantadeiras -->
     <div onclick="linhaPlantadeira()" style="display:flex;align-items:center;gap:16px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.1rem 1.25rem;margin-bottom:12px;cursor:pointer;box-shadow:var(--shadow);transition:all .15s">
       <div style="width:52px;height:52px;border-radius:var(--radius);background:#E6F1FB;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden">
-        <img src="img/p_3f108b99.jpg" style="width:52px;height:52px;object-fit:cover">
+        <img src="p_3f108b99.jpg" style="width:52px;height:52px;object-fit:cover">
       </div>
       <div style="flex:1">
         <div style="font-size:15px;font-weight:700;color:var(--text)">Plantadeiras</div>
@@ -1184,7 +1185,7 @@ function renderHome(){
     <!-- Distribuidor -->
     <div onclick="linhaVirtuos()" style="display:flex;align-items:center;gap:16px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.1rem 1.25rem;margin-bottom:12px;cursor:pointer;box-shadow:var(--shadow);transition:all .15s">
       <div style="width:52px;height:52px;border-radius:var(--radius);background:#FAEEDA;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden">
-        <img src="img/p_ddb24970.jpg" style="width:52px;height:52px;object-fit:cover">
+        <img src="p_ddb24970.jpg" style="width:52px;height:52px;object-fit:cover">
       </div>
       <div style="flex:1">
         <div style="font-size:15px;font-weight:700;color:var(--text)">Distribuidor Virtuos</div>
@@ -1196,7 +1197,7 @@ function renderHome(){
     <!-- Tratador de Sementes -->
     <div onclick="linhaTratador()" style="display:flex;align-items:center;gap:16px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.1rem 1.25rem;margin-bottom:12px;cursor:pointer;box-shadow:var(--shadow);transition:all .15s">
       <div style="width:52px;height:52px;border-radius:var(--radius);background:#FAECE7;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden">
-        <img src="img/p_52840a52.jpg" style="width:52px;height:52px;object-fit:cover">
+        <img src="p_52840a52.jpg" style="width:52px;height:52px;object-fit:cover">
       </div>
       <div style="flex:1">
         <div style="font-size:15px;font-weight:700;color:var(--text)">Tratadores de Sementes</div>
@@ -1725,38 +1726,38 @@ function gerarPDFRasthor(){
 let CARRETAS = [
   // ── Charger (grandes) ──
   {id:'cha40a',cod:'0040',nome:'Charger 40.000 — Rodas 28X30,5',cap:'560 sacos',eixos:2,preco:339782.40,finame:'3269910',ncm:'84368000',
-   img:'img/p_a0407fea.jpg',
+   img:'p_a0407fea.jpg',
    desc:'Tubo frontal 540mm · Lona Fácil · 560 sacos · Rodas 28X30,5 · Pneus não inclusos'},
   {id:'cha40b',cod:'038608',nome:'Charger 40.000 — Triden c/ Suspensão',cap:'560 sacos',eixos:2,preco:433687.68,finame:'3269910',ncm:'84368000',
-   img:'img/p_a0407fea.jpg',
+   img:'p_a0407fea.jpg',
    desc:'Tubo frontal 540mm · Lona Fácil · Triden c/ Suspensão · Rodas 20X22,5 · Largura transporte 3,20m'},
   {id:'cha35',cod:'35000',nome:'Charger 35.000',cap:'470 sacos',eixos:2,preco:320198.40,finame:'03269910',ncm:'84368000',
-   img:'img/p_50a5aa1f.jpg',
+   img:'p_50a5aa1f.jpg',
    desc:'Tubo frontal 540mm · Lona Fácil · 470 sacos · Rodas 28X30,5 · Pneus não inclusos'},
   // ── Attacker Grãos ──
   {id:'att12',cod:'CAB000382',nome:'Attacker 12.500 Grãos',cap:'12.500kg',eixos:1,preco:104387.62,finame:'3269910',ncm:'84368000',
-   img:'img/p_6cc86591.jpg',
+   img:'p_6cc86591.jpg',
    desc:'Tubo frontal 320mm · Rodas 16X30 · Pneus não inclusos · Lona Fácil não inclusa'},
   {id:'att16g',cod:'CAB000384',nome:'Attacker 16.500 Grãos',cap:'16.500kg',eixos:1,preco:121055.56,finame:'3269910',ncm:'84368000',
-   img:'img/p_6cc86591.jpg',
+   img:'p_6cc86591.jpg',
    desc:'Tubo frontal 400mm · Rodas 20X30 · Pneus não inclusos · Lona Fácil não inclusa'},
   // ── Attacker Multiuso ──
   {id:'att16ma',cod:'CAB000387',nome:'Attacker 16.500 Multi — Total Inox',cap:'16.500kg',eixos:1,preco:181543.68,finame:'3269910',ncm:'84368000',
-   img:'img/p_6cc86591.jpg',
+   img:'p_6cc86591.jpg',
    desc:'Tubo frontal Inox 400mm · Incluso Lona Fácil · Grade Passarela · Telescópico p/ Adubo · Rodas 28X26,5'},
   {id:'att16mb',cod:'CAB000775',nome:'Attacker 16.500 Multi — Inox 400mm',cap:'16.500kg',eixos:1,preco:151286.40,finame:'3269910',ncm:'84368000',
-   img:'img/p_6cc86591.jpg',
+   img:'p_6cc86591.jpg',
    desc:'Tubo frontal Inox 400mm · Lona Fácil · Grade Passarela · Telescópico p/ Adubo · Rodas 20X30'},
 ];
 let AERADORES = [
   {id:'aer2m',cod:'074829',nome:'Aerador 2m',cv:'75cv',prof:'30cm',entreLinhas:'25cm',preco:57125.28,finame:'03874492',ncm:'84323000',desc:'Prof. 30cm · Entre linhas 25cm · Mín. 75cv',
-   img:'img/p_d9de742e.jpg'},
+   img:'p_d9de742e.jpg'},
   {id:'aer4m',cod:'075401',nome:'Aerador 4m',cv:'90cv',prof:'30cm',entreLinhas:'25cm',preco:117670.00,finame:'03874492',ncm:'84323000',desc:'Prof. 30cm · Entre linhas 25cm · Mín. 90cv',
-   img:'img/p_86c69ba2.jpg'},
+   img:'p_86c69ba2.jpg'},
 ];
 let PLANTADEIRAS = [
   {id:'pl5',cod:'068811',nome:'Plantadeira 5 Linhas',linhas:5,peso:'1490kg',cap:'350L',preco:58510.02,finame:'04333995',ncm:'84324100',desc:'5 linhas · 3º Ponto · Plantio Direto · 1490kg · 350L adubo',
-   img:'img/p_0241a8f4.jpg'},
+   img:'p_0241a8f4.jpg'},
   {id:'pl4',cod:'068893',nome:'Plantadeira 4 Linhas',linhas:4,peso:'1315kg',cap:'350L',preco:47367.24,finame:'04333995',ncm:'84324100',desc:'4 linhas · 3º Ponto · Plantio Direto · 1315kg · 350L adubo'},
   {id:'pl3',cod:'070708',nome:'Plantadeira 3 Linhas',linhas:3,peso:'1315kg',cap:'350L',preco:35075.22,finame:'04333995',ncm:'84324100',desc:'3 linhas · 3º Ponto · Plantio Direto · 1315kg · 350L adubo'},
 ];
@@ -1766,13 +1767,13 @@ const PLANTADEIRAS_OPCIONAIS = [
 ];
 let VIRTUOS = [
   {id:'dfb1300',cod:'A027',nome:'Distribuidor DFB 1300 Virtuos',cap:'1300L',finame:'03574018',ncm:'8423909',preco:13545.09,desc:'Terceiro Ponto · Comando Hidráulico · 1300L',
-   img:'img/p_775a7977.png'},
+   img:'p_775a7977.png'},
 ];
 let MTSB = [
   {id:'mtsb_2cx',cod:'019772',nome:'MTSB 1060 · 2 Caixas Líquidas',chassi:'3cx',caixas:2,motor:'—',preco:8771.49,desc:'Chassi 3cx · 2 Caixas Líquidas',
-   img:'img/p_bef46914.png'},
+   img:'p_bef46914.png'},
   {id:'mtsb_3cx',cod:'019786',nome:'MTSB 1060 · 3 Caixas · Motor 1cv',chassi:'3cx',caixas:3,motor:'1cv 220V',preco:9964.89,desc:'Chassi 3cx · 3 Caixas Líquidas · Motor 1cv 220V',
-   img:'img/p_03b2d8d8.png'},
+   img:'p_03b2d8d8.png'},
 ];
 
 // ── Helper genérico: mapeia tipo -> array de produtos, e seleção (qtd>0) por tipo ──
@@ -6249,7 +6250,7 @@ self.addEventListener('fetch', e => {
     e.respondWith(fetch(e.request, {cache:'no-store'}));
     return;
   }
-  if(url.pathname.indexOf('/img/')===0){
+  if(/\.(png|jpe?g)$/i.test(url.pathname)){
     e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(r => { const rc=r.clone(); caches.open(CACHE).then(c=>c.put(e.request, rc)); return r; })));
     return;
   }
