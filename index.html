@@ -476,6 +476,7 @@ const ADAPTS_DB = [
   {marca:'fnh',modelo:'T6 110 / T6 120 / T6 130',estrutura:'1950',adaptador:'043671',joystick:'064212',obs:'Load Sense'},
   {marca:'fnh',modelo:'TS 6020/6040',estrutura:'1850',adaptador:'14108.3000',joystick:'064212',obs:'Pinada — Load Sense'},
   {marca:'fnh',modelo:'TL 5.80/5.90/5.100',estrutura:'1450',adaptador:'068846',joystick:'064218',obs:'Fast Coupling — Joystick Centro Fechado — A partir de 2014'},
+  {marca:'fnh',modelo:'TL 75/80/85/90/95/100',estrutura:'1450',adaptador:'068846',joystick:'064218',obs:'Fast Coupling — Joystick Centro Fechado — A partir de 2014'},
   {marca:'fnh',modelo:'TT 4.75',estrutura:'1450',adaptador:'058772',joystick:'',obs:''},
 
   {marca:'fnh',modelo:'TM 7010/7020/7030/7040',estrutura:'2200',adaptador:'16113.3000',joystick:'066464',obs:'Pinada — Load Sense'},
@@ -804,7 +805,14 @@ async function loadProdutos(){
     try{
       localStorage.setItem('bandeirante_produtos_cache', JSON.stringify(rows));
       localStorage.setItem('bandeirante_produtos_cache_em', new Date().toISOString());
-    }catch(e){}
+    }catch(e){
+      // Fotos em base64 podem estourar o limite do navegador (~5 MB). Guarda sem as fotos:
+      // preço, nome e descrição é o que importa quando o banco está fora do ar.
+      try{
+        localStorage.setItem('bandeirante_produtos_cache', JSON.stringify(rows.map(r=>{const c={...r}; delete c.img; return c;})));
+        localStorage.setItem('bandeirante_produtos_cache_em', new Date().toISOString());
+      }catch(e2){ console.warn('Não foi possível guardar o cache de preços neste navegador.', e2); }
+    }
   }catch(e){
     console.warn('Erro ao carregar produtos:',e);
     window.__erroCarregarProdutos = e;
@@ -4090,6 +4098,46 @@ async function excluirCliente(id){
 }
 
 // ---- HISTÓRICO ----
+// Por padrão o app carrega só os orçamentos mais recentes (mais leve, principalmente no celular).
+// O histórico completo é opcional: botão no fim da lista do Histórico (e ao abrir Performance no Admin).
+const LIMITE_HISTORICO = 100;
+let _historicoCompleto = false, _historicoTemMais = false;
+async function carregarHistoricoCompleto(){
+  if(_historicoCompleto) return;
+  _historicoCompleto = true;
+  toast('Carregando histórico completo…');
+  await loadOrcamentos();
+  if(currentTab==='historico') renderHistorico();
+}
+// Remove automaticamente TODOS os orçamentos/pedidos com mais de 60 dias (inclusive Aprovados).
+// Antes de apagar, baixa um arquivo .json com o que será apagado (cópia de segurança).
+// Roda só com o Admin logado, no máximo 1 vez por dia.
+async function limparOrcamentosAntigos(){
+  try{
+    if(!isAdmin()) return;
+    const hoje=new Date().toISOString().slice(0,10);
+    if(localStorage.getItem('bandeirante_limpeza_orc')===hoje) return;
+    const corte=new Date(Date.now()-60*24*3600*1000).toISOString();
+    const filtro='criado_em=lt.'+encodeURIComponent(corte);
+    // 1) cópia de segurança do que vai ser apagado
+    let antigos=[],from=0;
+    while(true){
+      const rows=await sbReq('GET','orcamentos',filtro+'&order=criado_em.asc',null,{'Range':from+'-'+(from+999),'Prefer':'count=none'});
+      if(!Array.isArray(rows)||!rows.length) break;
+      antigos=antigos.concat(rows); if(rows.length<1000) break; from+=1000;
+    }
+    if(antigos.length){
+      const blob=new Blob([JSON.stringify({apagados_em:new Date().toISOString(),orcamentos:antigos},null,1)],{type:'application/json'});
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+      a.download='orcamentos-apagados-'+hoje+'.json'; document.body.appendChild(a); a.click(); a.remove();
+      // 2) só apaga depois de gerar a cópia
+      await sbReq('DELETE','orcamentos',filtro);
+      toast('🧹 '+antigos.length+' orçamento(s) com mais de 60 dias foram apagados (cópia baixada).',6000);
+      orcamentos=orcamentos.filter(o=>!(o.criado_em && o.criado_em<corte));
+    }
+    localStorage.setItem('bandeirante_limpeza_orc',hoje);
+  }catch(e){ console.warn('Limpeza automática de orçamentos antigos falhou (tenta de novo amanhã).',e); }
+}
 async function loadOrcamentos(){
   try{
     const isAdmin=currentPerfil?.role==='admin';
@@ -4097,8 +4145,20 @@ async function loadOrcamentos(){
     // Evita que um orçamento salvo com o nome do vendedor grafado ligeiramente diferente
     // (ex.: maiúscula distinta) do nome de login fique invisível só pra ele, mesmo
     // aparecendo normalmente pro Admin (que não tem esse filtro).
-    const filter=isAdmin?'order=criado_em.desc&limit=500':'vendedor=ilike.'+encodeURIComponent((currentPerfil?.nome||'').trim())+'&order=criado_em.desc&limit=500';
-    orcamentos=await sbGet('orcamentos',filter);
+    const base=isAdmin?'order=criado_em.desc':'vendedor=ilike.'+encodeURIComponent((currentPerfil?.nome||'').trim())+'&order=criado_em.desc';
+    if(_historicoCompleto){
+      // Histórico completo (opcional): busca em páginas de 1000 até acabar
+      let todos=[],from=0;
+      while(true){
+        const rows=await sbReq('GET','orcamentos',base,null,{'Range':from+'-'+(from+999),'Prefer':'count=none'});
+        if(!Array.isArray(rows)||!rows.length) break;
+        todos=todos.concat(rows); if(rows.length<1000) break; from+=1000;
+      }
+      orcamentos=todos;
+    } else {
+      orcamentos=await sbGet('orcamentos',base+'&limit='+LIMITE_HISTORICO);
+      _historicoTemMais = Array.isArray(orcamentos) && orcamentos.length>=LIMITE_HISTORICO;
+    }
     if(!Array.isArray(orcamentos))orcamentos=[];
   }catch(e){orcamentos=[];}
   _orcamentosCarregados = true;
@@ -4123,6 +4183,7 @@ function renderHistorico(){
       <input type="text" id="hist-busca" placeholder="Buscar por número, cliente ou vendedor..." oninput="filtrarHistorico()" style="width:100%">
     </div>
     <div id="hist-lista"></div>
+    ${(!_historicoCompleto && _historicoTemMais)?`<div style="text-align:center;margin:1rem 0"><button class="btn" onclick="carregarHistoricoCompleto()"><i class="ti ti-history"></i> Carregar histórico completo</button><div style="font-size:11px;color:var(--text2);margin-top:6px">Mostrando os ${LIMITE_HISTORICO} mais recentes. A busca acima só procura entre os carregados.</div></div>`:''}
   </div>`;
   renderListaHistorico(orcamentos);
 }
@@ -5552,6 +5613,7 @@ async function renderAdminPerformance(){
   if(!el) return;
   el.innerHTML = `<div style="padding:2rem 0;text-align:center;color:var(--text2);font-size:13px">Carregando performance...</div>`;
   if(!clientes.length){ try{ await loadClientes(true); }catch(e){} }
+  if(!_historicoCompleto){ try{ await carregarHistoricoCompleto(); }catch(e){} }
 
   const filtros = ['todos','Em aberto','Aprovado','Cancelado'];
   el.innerHTML = `
@@ -6141,7 +6203,7 @@ function entrarNoApp(){
   carregarCotacaoUSD();
   Promise.all([loadCategorias(),loadProdutos()]).then(()=>{
     showTab('home');
-    loadOrcamentos();
+    loadOrcamentos().then(()=>limparOrcamentosAntigos());
     loadVendedores();
     loadConfigPagamento();
     loadClientes(true);
