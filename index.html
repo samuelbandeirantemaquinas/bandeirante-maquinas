@@ -4849,6 +4849,7 @@ async function renderAdmin(){
       <button class="adm-tab-btn" id="adm-tab-btn-pagamento" onclick="showAdminTab('pagamento')" style="padding:.6rem 1rem;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--text2);cursor:pointer">💰 Pagamento</button>
       <button class="adm-tab-btn" id="adm-tab-btn-backup" onclick="showAdminTab('backup')" style="padding:.6rem 1rem;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--text2);cursor:pointer">💾 Backup</button>
       <button class="adm-tab-btn" id="adm-tab-btn-limpeza" onclick="showAdminTab('limpeza')" style="padding:.6rem 1rem;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--text2);cursor:pointer">🧹 Limpeza</button>
+      <button class="adm-tab-btn" id="adm-tab-btn-finame" onclick="showAdminTab('finame')" style="padding:.6rem 1rem;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--text2);cursor:pointer">🏷️ Finame / NCM</button>
       <button class="adm-tab-btn" id="adm-tab-btn-catalogos" onclick="showAdminTab('catalogos')" style="padding:.6rem 1rem;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--text2);cursor:pointer">📚 Catálogos</button>
     </div>
 
@@ -4952,6 +4953,8 @@ async function renderAdmin(){
       <div class="fr2" style="gap:8px">
         <div class="ig" style="margin:0"><label>Nome *</label><input type="text" id="new-prod-nome" placeholder="Ex: Concha 2,65m" style="font-size:12px"></div>
         <div class="ig" style="margin:0"><label>Código</label><input type="text" id="new-prod-cod" placeholder="Referência" style="font-size:12px"></div>
+        <div class="ig" style="margin:0"><label>Código FINAME</label><input type="text" id="new-prod-finame" inputmode="numeric" style="font-size:12px"></div>
+        <div class="ig" style="margin:0"><label>NCM</label><input type="text" id="new-prod-ncm" inputmode="numeric" style="font-size:12px"></div>
       </div>
       <div class="fr2" style="gap:8px;margin-top:6px">
         <div class="ig" style="margin:0"><label>Preço (R$) *</label><input type="number" id="new-prod-preco" step="0.01" placeholder="0,00" style="font-size:12px"></div>
@@ -5078,6 +5081,26 @@ async function renderAdmin(){
         </div>
       </div>
     </div>
+    <div id="admin-tab-finame" style="display:none">
+      <div style="font-size:12px;color:var(--text2);margin-bottom:.75rem">Atualize o código FINAME e o NCM de cada produto. Edite os campos e clique em <b>Salvar alterações</b> — só os produtos alterados são gravados.</div>
+      <input type="text" id="finame-busca" placeholder="Buscar produto..." oninput="filtrarFinameAdmin()" style="width:100%;font-size:13px;margin-bottom:.75rem">
+      <div style="position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0;margin-bottom:.5rem">
+        <button class="btn btn-sm btn-primary" onclick="salvarFinameNcmTodos()"><i class="ti ti-device-floppy"></i> Salvar alterações</button>
+        <span id="finame-status" style="font-size:12px;color:var(--text2);margin-left:8px"></span>
+      </div>
+      ${grupos.map(cat=>`
+        <div style="font-size:12px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin:1rem 0 .4rem">${cats[cat]}</div>
+        ${rows.filter(p=>p.categoria===cat).map(p=>`
+        <div class="card finame-row" data-nome="${(p.nome||'').toLowerCase().replace(/"/g,'')}" style="margin-bottom:.4rem;padding:.5rem .75rem">
+          <div style="font-size:12px;font-weight:600;margin-bottom:4px">${p.nome}${p.cod?` <span style="color:var(--text2);font-weight:400">· ${p.cod}</span>`:''}</div>
+          <div class="fr2" style="gap:8px">
+            <div class="ig" style="margin:0"><label>FINAME</label><input type="text" inputmode="numeric" class="finame-inp" data-id="${p.id}" data-orig="${(p.finame||'').replace(/"/g,'&quot;')}" value="${(p.finame||finameNcmMem(p).finame).replace(/"/g,'&quot;')}" style="font-size:12px"></div>
+            <div class="ig" style="margin:0"><label>NCM</label><input type="text" inputmode="numeric" class="ncm-inp" data-id="${p.id}" data-orig="${(p.ncm||'').replace(/"/g,'&quot;')}" value="${(p.ncm||finameNcmMem(p).ncm).replace(/"/g,'&quot;')}" style="font-size:12px"></div>
+          </div>
+        </div>`).join('')}
+      `).join('')}
+    </div>
+
     <div id="admin-tab-limpeza" style="display:none">
       <div style="margin-bottom:1.25rem">
         <div style="font-size:13px;font-weight:700;margin-bottom:.35rem">Limpeza de clientes duplicados/incompletos</div>
@@ -5338,7 +5361,7 @@ async function adicionarProdutoNovoCategoria(){
 
 
 function showAdminTab(tab){
-  const abas=['produtos','vendedores','performance','backup','pagamento','limpeza','catalogos'];
+  const abas=['produtos','vendedores','performance','backup','pagamento','limpeza','catalogos','finame'];
   abas.forEach(a=>{
     const div=document.getElementById('admin-tab-'+a);
     const btn=document.getElementById('adm-tab-btn-'+a);
@@ -5910,6 +5933,34 @@ function removerImagemProdutoAdmin(id){
   const prev=document.getElementById('adm-imgprev-'+id); if(prev) prev.innerHTML='sem foto';
   toast('A foto será removida ao clicar em Salvar.');
 }
+function finameNcmMem(p){
+  try{ for(const arr of [RASTHOR,CARRETAS,AERADORES,PLANTADEIRAS,VIRTUOS,MTSB,IMPLEMENTOS,CARREGADORES,ADAPTADORES,JOYSTICKS,...Object.values(PRODUTOS_POR_CATEGORIA)]){ const x=(arr||[]).find(y=>y&&y.id===p.id); if(x) return {finame:String(x.finame||''), ncm:String(x.ncm||'')}; } }catch(e){}
+  return {finame:'',ncm:''};
+}
+function filtrarFinameAdmin(){
+  const q=(document.getElementById('finame-busca')?.value||'').toLowerCase().trim();
+  document.querySelectorAll('.finame-row').forEach(el=>{ el.style.display=(!q||el.dataset.nome.includes(q))?'':'none'; });
+}
+async function salvarFinameNcmTodos(){
+  const st_=document.getElementById('finame-status');
+  const mud={};
+  document.querySelectorAll('.finame-inp').forEach(i=>{ const v=i.value.trim(); if(v!==i.dataset.orig) (mud[i.dataset.id]=mud[i.dataset.id]||{}).finame=v; });
+  document.querySelectorAll('.ncm-inp').forEach(i=>{ const v=i.value.replace(/\D/g,''); if(v!==i.dataset.orig) (mud[i.dataset.id]=mud[i.dataset.id]||{}).ncm=v; });
+  const ids=Object.keys(mud);
+  if(!ids.length){ toast('Nenhuma alteração para salvar.'); return; }
+  let ok=0, erro=0;
+  for(const id of ids){
+    try{ await sbReq('PATCH','produtos','id=eq.'+id,mud[id]); ok++; }
+    catch(e){ erro++; console.error('Finame/NCM',id,e); }
+    if(st_) st_.textContent='Salvando '+(ok+erro)+'/'+ids.length+'...';
+  }
+  if(erro) toast('⚠️ '+ok+' salvo(s), '+erro+' com erro. Rode o SQL colunas_finame_ncm.sql no Supabase.');
+  else toast('✓ '+ok+' produto(s) atualizado(s)!');
+  await loadProdutos();
+  renderAdmin();
+  showAdminTab('finame');
+}
+
 async function salvarProduto(id){
   const nome=document.getElementById('adm-nome-'+id)?.value||'';
   const preco=parseFloat(document.getElementById('adm-preco-'+id)?.value)||0;
@@ -5918,6 +5969,9 @@ async function salvarProduto(id){
   const codEl=document.getElementById('adm-cod-'+id);
   const estrMinEl=document.getElementById('adm-estrmin-'+id);
   if(codEl) update.cod=codEl.value||'';
+  const finEl=document.getElementById('adm-finame-'+id), ncmEl=document.getElementById('adm-ncm-'+id);
+  if(finEl) update.finame=finEl.value.trim();
+  if(ncmEl) update.ncm=ncmEl.value.replace(/\D/g,'');
   if(estrMinEl) update.estrutura_min=estrMinEl.value||null;
   const imgInp=document.getElementById('adm-img-'+id);
   if(imgInp?.files?.[0]){
@@ -6014,6 +6068,8 @@ async function adicionarProdutoNovo(categoria, ids){
   const estrMinEl=document.getElementById(ids.estrMinId);
   const estrutura_min=estrMinEl?(estrMinEl.value||null):null;
   const imgInput=document.getElementById(ids.imgId);
+  const finame=(document.getElementById('new-prod-finame')?.value||'').trim();
+  const ncm=(document.getElementById('new-prod-ncm')?.value||'').replace(/\D/g,'');
 
   if(!nome || isNaN(preco)){
     toast('Preencha pelo menos Categoria, Nome e Preço.');
@@ -6036,7 +6092,7 @@ async function adicionarProdutoNovo(categoria, ids){
   try{
     await sbPost('produtos', {
       id, categoria, nome, preco, descricao:desc, cod, grupo,
-      img, estrutura_min, ativo:true
+      img, estrutura_min, ativo:true, finame, ncm
     });
     if(img !== null || !imgInput?.files?.[0]) toast('✓ Produto cadastrado!');
     await loadProdutos();
