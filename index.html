@@ -859,11 +859,36 @@ try{ const c=JSON.parse(localStorage.getItem('bandeirante_cotacao_usd')||'null')
 // Grava o orçamento; se o vendedor for Exportação, guarda também a cotação usada (coluna cotacao_usd).
 // Se a coluna ainda não existir no banco, salva sem ela (o PDF do Histórico usará a cotação do dia).
 async function sbPostOrcamento(body){
-  if(usdAtivo({vendedor:body.vendedor}) && COTACAO_USD>0){
-    try{ return await sbPost('orcamentos',{...body,cotacao_usd:COTACAO_USD}); }
-    catch(e){ console.warn('Salvando sem cotacao_usd (coluna não existe?)',e); }
+  const b={...body};
+  if(usdAtivo({vendedor:body.vendedor}) && COTACAO_USD>0) b.cotacao_usd=COTACAO_USD;
+  try{ return await sbPost('orcamentos',b); }
+  catch(e){ console.warn('Salvando sem cidade/estado (colunas não existem?)',e); }
+  const b2={...b}; delete b2.cidade; delete b2.estado;
+  try{ return await sbPost('orcamentos',b2); }
+  catch(e){ console.warn('Salvando sem cotacao_usd (coluna não existe?)',e); }
+  delete b2.cotacao_usd;
+  return sbPost('orcamentos',b2);
+}
+// Cidade/UF do orçamento: vale o que está escrito no campo "Cidade / UF"; se faltar algo, completa com o cadastro do cliente.
+function cidadeUfDe(cliente,fieldId){
+  let cid='', uf='';
+  const t=((document.getElementById(fieldId)||{}).value||'').trim();
+  if(t){
+    const m=/^(.*?)[\s\/\-,]+([A-Za-z]{2})$/.exec(t);
+    if(m){ cid=m[1].replace(/[\s\/\-,]+$/,'').trim(); uf=m[2].toUpperCase(); }
+    else cid=t;
   }
-  return sbPost('orcamentos',body);
+  if(!cid) cid=((cliente&&cliente.cidade)||'').trim();
+  if(!uf) uf=((cliente&&cliente.estado)||'').trim().toUpperCase();
+  return {cidade:cid,estado:uf};
+}
+function validarCidadeUF(cliente,fieldId){
+  const {cidade,estado}=cidadeUfDe(cliente,fieldId);
+  const el=document.getElementById(fieldId);
+  if(cidade.length>=2 && UF_NOME_MAPA[estado]){ if(el) el.style.borderColor=''; return true; }
+  if(el){ el.style.borderColor='#dc3545'; try{ el.scrollIntoView({block:'center'}); el.focus(); }catch(e){} }
+  toast('⚠️ Informe a cidade e o estado (UF) do cliente. Exemplo: Rio Verde / GO',5000);
+  return false;
 }
 async function carregarCotacaoUSD(){
   try{
@@ -1375,7 +1400,7 @@ function gerarOrcRasthor(){
       </div>
       <div class="fr2">
         <div class="ig"><label>Telefone</label><input type="text" id="rc-tel" placeholder="(xx) xxxxx-xxxx"></div>
-        <div class="ig"><label>Cidade</label><input type="text" id="rc-cidade" placeholder="Cidade / UF"></div>
+        <div class="ig"><label>Cidade / UF *</label><input type="text" id="rc-cidade" placeholder="Ex.: Rio Verde / GO"></div>
       </div>
       <div class="fr2">
         <div class="ig"><label>CEP</label><input type="text" id="rc-cep" placeholder="00000-000"></div>
@@ -1498,6 +1523,7 @@ async function salvarOrcamentoRasthor(){
   const sel = getRasthorSel();
   if(!sel.length) return;
   const gr=fid=>(document.getElementById(fid)||{}).value||'';
+  if(!validarCidadeUF(rasthorClienteSel,'rc-cidade')) return;
   if(!validarPgtoFrete(gr('rc-pgto')||st.pgto||'', gr('rc-frete')||st.frete||'', 'rc-pgto','rc-frete')) return;
   if(!validarFreteCIF(gr('rc-frete')||st.frete||'', getRasthorSel(), 'rc-frete', rasthorClienteSel, 'rc-cidade')) return;
   if(!validarObservacao(gr('rc-obs'), 'rc-obs')) return;
@@ -1514,6 +1540,7 @@ async function salvarOrcamentoRasthor(){
     await sbPostOrcamento({
       numero:'ORC-'+Date.now().toString().slice(-6),
       cliente_id:rasthorClienteSel?.id||null,
+      ...cidadeUfDe(rasthorClienteSel,'rc-cidade'),
       cliente_nome:gr('rc-nome')||rasthorClienteSel?.nome||null,
       trator_marca:null,trator_modelo:null,estrutura:null,
       adaptador_cod:null,joystick_cod:null,
@@ -1548,6 +1575,7 @@ function gerarPDFRasthor(){
   const sel=getRasthorSel();
   if(!sel.length)return;
   const gr=id=>( document.getElementById(id)||{} ).value||'';
+  if(!validarCidadeUF(rasthorClienteSel,'rc-cidade')) return;
   if(!validarPgtoFrete(gr('rc-pgto')||st.pgto||'', gr('rc-frete')||st.frete||'', 'rc-pgto','rc-frete')) return;
   if(!validarFreteCIF(gr('rc-frete')||st.frete||'', getRasthorSel(), 'rc-frete', rasthorClienteSel, 'rc-cidade')) return;
   if(!validarObservacao(gr('rc-obs'), 'rc-obs')) return;
@@ -1938,7 +1966,7 @@ function abrirFormProduto(tipo) {
       </div>
       <div class="fr2">
         <div class="ig"><label>Telefone</label><input type="text" id="gn-tel" placeholder="(xx) xxxxx-xxxx"></div>
-        <div class="ig"><label>Cidade</label><input type="text" id="gn-cidade" placeholder="Cidade / UF"></div>
+        <div class="ig"><label>Cidade / UF *</label><input type="text" id="gn-cidade" placeholder="Ex.: Rio Verde / GO"></div>
       </div>
       <div class="fr2">
         <div class="ig"><label>CPF/CNPJ</label><input type="text" id="gn-cpf" placeholder="000.000.000-00"></div>
@@ -2166,6 +2194,7 @@ async function salvarOrcamentoGenerico(){
   if(!_prodSel) return;
   const {tipo}=_prodSel;
   const gn=fid=>(document.getElementById(fid)||{}).value||'';
+  if(!validarCidadeUF(_cliGenSel,'gn-cidade')) return;
   if(!validarPgtoFrete(gn('gn-pgto')||st.pgto||'', gn('gn-frete')||st.frete||'', 'gn-pgto','gn-frete')) return;
   if(!validarFreteCIF(gn('gn-frete')||st.frete||'', getSelPorTipo(tipo), 'gn-frete', _cliGenSel, 'gn-cidade')) return;
   if(!validarObservacao(gn('gn-obs'), 'gn-obs')) return;
@@ -2188,6 +2217,7 @@ async function salvarOrcamentoGenerico(){
     await sbPostOrcamento({
       numero:'ORC-'+Date.now().toString().slice(-6),
       cliente_id:_cliGenSel?.id||null,
+      ...cidadeUfDe(_cliGenSel,'gn-cidade'),
       cliente_nome:gn('gn-nome')||_cliGenSel?.nome||null,
       trator_marca:mGen?.label||null,trator_modelo:st.modeloSel||null,estrutura:st.adaptDB?.estrutura||null,
       adaptador_cod:st.adaptDB?.adaptador||null,joystick_cod:st.adaptDB?.joystick||null,
@@ -2217,6 +2247,7 @@ function gerarPDFGenerico(){
   if(!_prodSel) return;
   const {tipo}=_prodSel;
   const gn=fid=>(document.getElementById(fid)||{}).value||'';
+  if(!validarCidadeUF(_cliGenSel,'gn-cidade')) return;
   if(!validarPgtoFrete(gn('gn-pgto')||st.pgto||'', gn('gn-frete')||st.frete||'', 'gn-pgto','gn-frete')) return;
   if(!validarFreteCIF(gn('gn-frete')||st.frete||'', getSelPorTipo(tipo), 'gn-frete', _cliGenSel, 'gn-cidade')) return;
   if(!validarObservacao(gn('gn-obs'), 'gn-obs')) return;
@@ -3021,7 +3052,7 @@ function s5(){
     </div>
     <div class="fr2">
       <div class="ig"><label>Telefone</label><input type="text" id="cli-tel" value="${st.clienteSel?.tel||''}" placeholder="(xx) xxxxx-xxxx"></div>
-      <div class="ig"><label>Cidade</label><input type="text" id="cli-cidade" value="${st.clienteSel?((st.clienteSel.cidade||'')+' '+(st.clienteSel.estado||'')).trim():''}"></div>
+      <div class="ig"><label>Cidade / UF *</label><input type="text" id="cli-cidade" placeholder="Ex.: Rio Verde / GO" value="${st.clienteSel?((st.clienteSel.cidade||'')+' '+(st.clienteSel.estado||'')).trim():''}"></div>
     </div>
     <div class="fr2">
       <div class="ig"><label>CPF/CNPJ</label><input type="text" id="cli-cpf" value="${st.clienteSel?.cpfcnpj||''}" placeholder="000.000.000-00"></div>
@@ -3501,6 +3532,7 @@ function s6(){
 }
 
 async function salvarOrcamento(){
+  if(!validarCidadeUF(st.clienteSel,'cli-cidade')) return;
   if(!validarPgtoFrete(g('cli-pgto')||st.pgto||'', g('cli-frete')||st.frete||'', 'cli-pgto','cli-frete')) return;
   if(!validarFreteCIF(g('cli-frete')||st.frete||'', null, 'cli-frete', st.clienteSel, 'cli-cidade')) return;
   if(!validarObservacao(g('cli-obs')||st.obs||'', 'cli-obs')) return;
@@ -3519,6 +3551,7 @@ async function salvarOrcamento(){
     await sbPostOrcamento({
       numero:'ORC-'+Date.now().toString().slice(-6),
       cliente_id:st.clienteSel?.id||null,
+      ...cidadeUfDe(st.clienteSel,'cli-cidade'),
       cliente_nome:g('cli-nome')||st.clienteSel?.nome||null,
       trator_marca:m?.label||null,trator_modelo:st.modeloSel||null,
       estrutura:car?.estrutura||null,
@@ -3546,6 +3579,7 @@ async function salvarOrcamento(){
 }
 
 function gerarPDF(){
+  if(!validarCidadeUF(st.clienteSel,'cli-cidade')) return;
   if(!validarPgtoFrete(g('cli-pgto')||st.pgto||'', g('cli-frete')||st.frete||'', 'cli-pgto','cli-frete')) return;
   if(!validarFreteCIF(g('cli-frete')||st.frete||'', null, 'cli-frete', st.clienteSel, 'cli-cidade')) return;
   if(!validarObservacao(g('cli-obs')||st.obs||'', 'cli-obs')) return;
@@ -6051,7 +6085,7 @@ async function _geoEstadosBR(){
 }
 function _resumoDeOrcamento(o,porId,mapaL){
   const c=porId[o.cliente_id];
-  const base={mes:(o.criado_em||'').slice(0,7), cidade:((c&&c.cidade)||'').trim(), uf:((c&&c.estado)||'').toUpperCase().trim(), vendedor:(o.vendedor||'').trim()};
+  const base={mes:(o.criado_em||'').slice(0,7), cidade:(o.cidade||(c&&c.cidade)||'').trim(), uf:(o.estado||(c&&c.estado)||'').toUpperCase().trim(), vendedor:(o.vendedor||'').trim()};
   const aprov=o.status==='Aprovado';
   const vl={}; _itensOrc(o).forEach(it=>{ const l=_linhaDoItem(it,mapaL); vl[l]=(vl[l]||0)+(parseFloat(it.preco)||0)*(parseInt(it.qtd)||1); });
   const rows=Object.keys(vl).map(l=>Object.assign({},base,{linha:l,cotacoes:1,vendas:aprov?1:0,valor_cotado:vl[l],valor_vendido:aprov?vl[l]:0}));
