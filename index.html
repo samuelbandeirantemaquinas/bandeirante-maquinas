@@ -4886,6 +4886,14 @@ async function renderAdmin(){
               <label>Código</label>
               <input type="text" id="adm-cod-${p.id}" value="${(p.cod||'').replace(/"/g,'&quot;')}" style="font-size:12px">
             </div>
+            <div class="ig" style="margin:0">
+              <label>Código FINAME</label>
+              <input type="text" id="adm-finame-${p.id}" value="${(p.finame||finameNcmMem(p).finame).replace(/"/g,'&quot;')}" inputmode="numeric" style="font-size:12px">
+            </div>
+            <div class="ig" style="margin:0">
+              <label>NCM</label>
+              <input type="text" id="adm-ncm-${p.id}" value="${(p.ncm||finameNcmMem(p).ncm).replace(/"/g,'&quot;')}" inputmode="numeric" style="font-size:12px">
+            </div>
             ${cat==='implemento'?`
             <div class="ig" style="margin:0">
               <label>Estrutura mínima exigida</label>
