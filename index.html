@@ -4849,6 +4849,7 @@ async function renderAdmin(){
       <button class="adm-tab-btn" id="adm-tab-btn-pagamento" onclick="showAdminTab('pagamento')" style="padding:.6rem 1rem;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--text2);cursor:pointer">💰 Pagamento</button>
       <button class="adm-tab-btn" id="adm-tab-btn-backup" onclick="showAdminTab('backup')" style="padding:.6rem 1rem;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--text2);cursor:pointer">💾 Backup</button>
       <button class="adm-tab-btn" id="adm-tab-btn-limpeza" onclick="showAdminTab('limpeza')" style="padding:.6rem 1rem;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--text2);cursor:pointer">🧹 Limpeza</button>
+      <button class="adm-tab-btn" id="adm-tab-btn-mapa" onclick="showAdminTab('mapa')" style="padding:.6rem 1rem;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--text2);cursor:pointer">🗺️ Mapa de calor</button>
       <button class="adm-tab-btn" id="adm-tab-btn-finame" onclick="showAdminTab('finame')" style="padding:.6rem 1rem;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--text2);cursor:pointer">🏷️ Finame / NCM</button>
       <button class="adm-tab-btn" id="adm-tab-btn-catalogos" onclick="showAdminTab('catalogos')" style="padding:.6rem 1rem;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--text2);cursor:pointer">📚 Catálogos</button>
     </div>
@@ -5089,6 +5090,29 @@ async function renderAdmin(){
         </div>
       </div>
     </div>
+    <div id="admin-tab-mapa" style="display:none">
+      <div style="font-size:12px;color:var(--text2);margin-bottom:.75rem">Mostra onde estão as cotações e vendas, pela cidade cadastrada no cliente. Venda = orçamento com status <b>Aprovado</b>.</div>
+      <div class="fr2" style="gap:8px;margin-bottom:.75rem">
+        <div class="ig" style="margin:0"><label>Medir por</label>
+          <select id="mapa-metrica" onchange="renderMapaCalor()" style="font-size:13px">
+            <option value="cot">Nº de cotações</option>
+            <option value="vendas">Nº de vendas</option>
+            <option value="valor">Valor vendido (R$)</option>
+          </select></div>
+        <div class="ig" style="margin:0"><label>Linha de produto</label>
+          <select id="mapa-linha" onchange="renderMapaCalor()" style="font-size:13px"><option value="">Todas as linhas</option></select></div>
+        <div class="ig" style="margin:0"><label>Período</label>
+          <select id="mapa-periodo" onchange="renderMapaCalor()" style="font-size:13px">
+            <option value="30">Últimos 30 dias</option>
+            <option value="60" selected>Últimos 60 dias</option>
+            <option value="0">Tudo que está no histórico</option>
+          </select></div>
+      </div>
+      <div id="mapa-status" style="font-size:12px;color:var(--text2);margin-bottom:.5rem"></div>
+      <div id="mapa-calor" style="height:440px;border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden;background:var(--bg)"></div>
+      <div id="mapa-ranking" style="margin-top:1rem"></div>
+    </div>
+
     <div id="admin-tab-finame" style="display:none">
       <div style="font-size:12px;color:var(--text2);margin-bottom:.75rem">Atualize o código FINAME e o NCM de cada produto. Edite os campos e clique em <b>Salvar alterações</b> — só os produtos alterados são gravados.</div>
       <input type="text" id="finame-busca" placeholder="Buscar produto..." oninput="filtrarFinameAdmin()" style="width:100%;font-size:13px;margin-bottom:.75rem">
@@ -5369,7 +5393,7 @@ async function adicionarProdutoNovoCategoria(){
 
 
 function showAdminTab(tab){
-  const abas=['produtos','vendedores','performance','backup','pagamento','limpeza','catalogos','finame'];
+  const abas=['produtos','vendedores','performance','backup','pagamento','limpeza','catalogos','finame','mapa'];
   abas.forEach(a=>{
     const div=document.getElementById('admin-tab-'+a);
     const btn=document.getElementById('adm-tab-btn-'+a);
@@ -5380,6 +5404,7 @@ function showAdminTab(tab){
     }
   });
   if(tab==='performance') renderAdminPerformance();
+  if(tab==='mapa') renderMapaCalor();
   if(tab==='catalogos') {
     loadCatalogos().then(renderAdminCatalogos); renderAdminCatalogos();
     loadDocumentosUteis().then(renderAdminDocumentosUteis); renderAdminDocumentosUteis();
@@ -5967,6 +5992,143 @@ async function salvarFinameNcmTodos(){
   await loadProdutos();
   renderAdmin();
   showAdminTab('finame');
+}
+
+// ---- MAPA DE CALOR (cidades dos clientes nas cotações/vendas) ----
+const UF_NOME_MAPA={AC:'Acre',AL:'Alagoas',AP:'Amapá',AM:'Amazonas',BA:'Bahia',CE:'Ceará',DF:'Distrito Federal',ES:'Espírito Santo',GO:'Goiás',MA:'Maranhão',MT:'Mato Grosso',MS:'Mato Grosso do Sul',MG:'Minas Gerais',PA:'Pará',PB:'Paraíba',PR:'Paraná',PE:'Pernambuco',PI:'Piauí',RJ:'Rio de Janeiro',RN:'Rio Grande do Norte',RS:'Rio Grande do Sul',RO:'Rondônia',RR:'Roraima',SC:'Santa Catarina',SP:'São Paulo',SE:'Sergipe',TO:'Tocantins'};
+let _mapaLeaflet=null, _mapaGeoBusy=false;
+function _normTxt(s){ return (s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim(); }
+function _carregarScriptMapa(src){ return new Promise((ok,err)=>{ const el=document.createElement('script'); el.src=src; el.onload=ok; el.onerror=()=>err(new Error('falha '+src)); document.head.appendChild(el); }); }
+async function _garantirLeaflet(){
+  if(window.L && L.heatLayer) return;
+  if(!document.getElementById('leaflet-css')){ const l=document.createElement('link'); l.id='leaflet-css'; l.rel='stylesheet'; l.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(l); }
+  if(!window.L) await _carregarScriptMapa('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js');
+  if(!L.heatLayer) await _carregarScriptMapa('https://cdnjs.cloudflare.com/ajax/libs/leaflet.heat/0.2.0/leaflet-heat.js');
+}
+function _geoCacheMapa(){ try{ return JSON.parse(localStorage.getItem('bandeirante_geo_cache')||'{}'); }catch(e){ return {}; } }
+async function _geocodificar(cidade, uf, cache){
+  const k=_normTxt(cidade)+'|'+uf;
+  if(k in cache) return cache[k];
+  try{
+    const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(cidade)+'&count=10&language=pt&format=json&countryCode=BR');
+    const j=await r.json();
+    const lista=j.results||[];
+    const alvo=_normTxt(UF_NOME_MAPA[uf]||'');
+    const ach=lista.find(x=>alvo && _normTxt(x.admin1)===alvo) || (!alvo ? lista[0] : null);
+    cache[k]= ach ? [ach.latitude, ach.longitude] : null;
+  }catch(e){ return undefined; } // falha de rede: não guarda, tenta depois
+  try{ localStorage.setItem('bandeirante_geo_cache', JSON.stringify(cache)); }catch(e){}
+  return cache[k];
+}
+function _mapaLinhasMap(){
+  const m={}, nomes={};
+  const grupos=[[RASTHOR,'Rasthor'],[CARRETAS,'Carretas Graneleiras'],[AERADORES,'Aeradores'],[PLANTADEIRAS,'Plantadeiras'],[VIRTUOS,'Distribuidor de Fertilizantes'],[MTSB,'Tratadores de Sementes'],[CARREGADORES,'Carregadores'],[IMPLEMENTOS,'Implementos'],[ADAPTADORES,'Adaptadores'],[JOYSTICKS,'Joysticks']];
+  try{ Object.entries(PRODUTOS_POR_CATEGORIA||{}).forEach(([k,arr])=>{ const c=(CATEGORIAS_CUSTOM||[]).find(x=>x.id===k); grupos.push([arr,(c&&c.nome)||k]); }); }catch(e){}
+  grupos.forEach(([arr,label])=>(arr||[]).forEach(p=>{ if(p.cod) m['c:'+_normTxt(String(p.cod))]=label; if(p.nome) m['n:'+_normTxt(p.nome)]=label; }));
+  return m;
+}
+function _linhaDoItem(it,m){ return m['c:'+_normTxt(String(it.cod||''))] || m['n:'+_normTxt(it.nome||'')] || 'Outros'; }
+function _itensOrc(o){ let it=o.itens; if(typeof it==='string'){ try{ it=JSON.parse(it); }catch(e){ it=[]; } } return Array.isArray(it)?it:[]; }
+const _UF_IBGE={'11':'RO','12':'AC','13':'AM','14':'RR','15':'PA','16':'AP','17':'TO','21':'MA','22':'PI','23':'CE','24':'RN','25':'PB','26':'PE','27':'AL','28':'SE','29':'BA','31':'MG','32':'ES','33':'RJ','35':'SP','41':'PR','42':'SC','43':'RS','50':'MS','51':'MT','52':'GO','53':'DF'};
+let _geoEstadosCache=null;
+async function _geoEstadosBR(){
+  if(_geoEstadosCache) return _geoEstadosCache;
+  try{
+    const r=await fetch('https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR?intrarregiao=UF&qualidade=minima&formato=application/vnd.geo+json');
+    if(!r.ok) return null;
+    const j=await r.json();
+    if(j && j.features && j.features.length) _geoEstadosCache=j;
+    return _geoEstadosCache;
+  }catch(e){ return null; }
+}
+function _agregarCidadesMapa(dias,linhaSel){
+  const porId={}; (clientes||[]).forEach(c=>{ porId[c.id]=c; });
+  const corte=dias?Date.now()-dias*864e5:0;
+  const mapaL=_mapaLinhasMap();
+  const ag={}, porLinha={}; let semCidade=0, total=0;
+  (orcamentos||[]).forEach(o=>{
+    if(corte && new Date(o.criado_em).getTime()<corte) return;
+    const itens=_itensOrc(o);
+    const aprov=o.status==='Aprovado';
+    // valor por linha neste orçamento
+    const vl={}; itens.forEach(it=>{ const l=_linhaDoItem(it,mapaL); vl[l]=(vl[l]||0)+(parseFloat(it.preco)||0)*(parseInt(it.qtd)||1); });
+    Object.keys(vl).forEach(l=>{ const p=porLinha[l]=porLinha[l]||{cot:0,vendas:0,valor:0}; p.cot++; if(aprov){ p.vendas++; p.valor+=vl[l]; } });
+    if(linhaSel && !(linhaSel in vl)) return;
+    total++;
+    const c=porId[o.cliente_id];
+    if(!c||!(c.cidade||'').trim()){ semCidade++; return; }
+    const uf=(c.estado||'').toUpperCase().trim(), cid=c.cidade.trim();
+    const k=_normTxt(cid)+'|'+uf;
+    const a=ag[k]=ag[k]||{cidade:cid,uf,cot:0,vendas:0,valor:0};
+    a.cot++;
+    if(aprov){ a.vendas++; a.valor+= linhaSel ? vl[linhaSel] : (parseFloat(o.total)||0); }
+  });
+  return {lista:Object.values(ag), semCidade, total, porLinha};
+}
+async function renderMapaCalor(){
+  if(_mapaGeoBusy) return;
+  const stEl=document.getElementById('mapa-status'), mapEl=document.getElementById('mapa-calor'), rkEl=document.getElementById('mapa-ranking');
+  if(!mapEl) return;
+  const metrica=document.getElementById('mapa-metrica')?.value||'cot';
+  const dias=parseInt(document.getElementById('mapa-periodo')?.value)||0;
+  const linhaSel=document.getElementById('mapa-linha')?.value||'';
+  const {lista,semCidade,total,porLinha}=_agregarCidadesMapa(dias,linhaSel);
+  const selL=document.getElementById('mapa-linha');
+  if(selL){ const nomesL=Object.keys(porLinha).sort(); const atual=selL.value; if(selL.options.length!==nomesL.length+1 || nomesL.some((n,i)=>selL.options[i+1].value!==n)){ selL.innerHTML='<option value="">Todas as linhas</option>'+nomesL.map(n=>'<option value="'+n.replace(/"/g,'&quot;')+'">'+n+'</option>').join(''); selL.value=nomesL.includes(atual)?atual:''; } }
+  const val=a=>metrica==='valor'?a.valor:(metrica==='vendas'?a.vendas:a.cot);
+  const fmtV=a=>metrica==='valor'?('R$ '+a.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})):String(val(a));
+  const nomeMet={cot:'cotações',vendas:'vendas',valor:'valor vendido'}[metrica];
+  const ord=lista.filter(a=>val(a)>0).sort((a,b)=>val(b)-val(a));
+  rkEl.innerHTML=ord.length?`<div style="font-size:13px;font-weight:700;margin-bottom:.4rem">Ranking de cidades — ${nomeMet}</div>
+    <table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">#</th><th>Cidade</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th></tr>
+    ${ord.slice(0,30).map((a,i)=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${i+1}</td><td>${a.cidade}${a.uf?' / '+a.uf:''}</td><td>${a.cot}</td><td>${a.vendas}</td><td>R$ ${a.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td></tr>`).join('')}</table>`:'';
+  if(!linhaSel){ const lp=Object.entries(porLinha).sort((a,b)=>b[1].cot-a[1].cot); if(lp.length) rkEl.innerHTML+=`<div style="font-size:13px;font-weight:700;margin:1rem 0 .4rem">Por linha de produto</div><table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">Linha</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th></tr>${lp.map(([n,v])=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${n}</td><td>${v.cot}</td><td>${v.vendas}</td><td>R$ ${v.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td></tr>`).join('')}</table>`; }
+  if(!ord.length){ stEl.textContent='Sem dados nesse período. '+(semCidade?semCidade+' orçamento(s) sem cidade no cliente.':''); mapEl.innerHTML=''; return; }
+  _mapaGeoBusy=true;
+  try{
+    stEl.textContent='Carregando mapa…';
+    await _garantirLeaflet();
+    const cache=_geoCacheMapa();
+    const pontos=[]; let naoAchou=[], feitos=0;
+    const fila=[...ord];
+    async function worker(){
+      while(fila.length){
+        const a=fila.shift();
+        const g=await _geocodificar(a.cidade,a.uf,cache);
+        if(g) pontos.push({a,g}); else naoAchou.push(a.cidade+(a.uf?'/'+a.uf:''));
+        feitos++; stEl.textContent='Localizando cidades… '+feitos+'/'+ord.length;
+      }
+    }
+    await Promise.all([worker(),worker(),worker()]);
+    if(_mapaLeaflet){ _mapaLeaflet.remove(); _mapaLeaflet=null; }
+    mapEl.innerHTML='';
+    const map=_mapaLeaflet=L.map(mapEl).setView([-15.8,-47.9],4);
+    // Contorno do Brasil por estado (IBGE). Se não carregar, usa o mapa de ruas como fundo.
+    const geo=await _geoEstadosBR();
+    if(geo){
+      mapEl.style.background='#eef2f6';
+      const somaUF={}; ord.forEach(x=>{ if(x.uf) somaUF[x.uf]=(somaUF[x.uf]||0)+val(x); });
+      const maxUF=Math.max(1,...Object.values(somaUF));
+      L.geoJSON(geo,{
+        style:f=>{ const v=somaUF[_UF_IBGE[f.properties.codarea]]||0; return {color:'#7b8794',weight:1,fillColor:'#185FA5',fillOpacity:v?0.12+0.5*(v/maxUF):0.04}; },
+        onEachFeature:(f,l)=>{ const uf=_UF_IBGE[f.properties.codarea]; const v=somaUF[uf]||0; const t=(metrica==='valor'?'R$ '+v.toLocaleString('pt-BR',{maximumFractionDigits:0}):v)+' '+nomeMet; l.bindTooltip((UF_NOME_MAPA[uf]||uf)+' — '+t,{sticky:true}); }
+      }).addTo(map);
+    } else {
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:12,attribution:'© OpenStreetMap'}).addTo(map);
+    }
+    if(pontos.length){
+      const max=Math.max(...pontos.map(p=>val(p.a)))||1;
+      L.heatLayer(pontos.map(p=>[p.g[0],p.g[1],Math.max(0.25,val(p.a)/max)]),{radius:32,blur:24,maxZoom:8,minOpacity:0.35}).addTo(map);
+      pontos.forEach(p=>L.circleMarker(p.g,{radius:4,color:'#185FA5',weight:1,fillOpacity:.8}).bindTooltip(p.a.cidade+(p.a.uf?' / '+p.a.uf:'')+' — '+fmtV(p.a)+' ('+p.a.cot+' cot., '+p.a.vendas+' vendas)').addTo(map));
+      if(geo) map.fitBounds([[-34,-74],[5.5,-33]]); else map.fitBounds(L.latLngBounds(pontos.map(p=>p.g)).pad(0.3),{maxZoom:8});
+    }
+    if(!pontos.length && geo) map.fitBounds([[-34,-74],[5.5,-33]]);
+    setTimeout(()=>map.invalidateSize(),100);
+    stEl.innerHTML=pontos.length+' cidade(s) no mapa · '+total+' orçamento(s) no período'+(semCidade?' · <b>'+semCidade+' sem cidade no cliente</b> (não entram)':'')+(naoAchou.length?' · não localizei: '+naoAchou.slice(0,8).join(', ')+(naoAchou.length>8?'…':''):'');
+  }catch(e){
+    console.error('Mapa de calor:',e);
+    stEl.textContent='Não consegui carregar o mapa agora (sem internet ou bloqueio). O ranking abaixo continua valendo.';
+  }finally{ _mapaGeoBusy=false; }
 }
 
 async function salvarProduto(id){
