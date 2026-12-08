@@ -4127,11 +4127,19 @@ async function limparOrcamentosAntigos(){
       antigos=antigos.concat(rows); if(rows.length<1000) break; from+=1000;
     }
     if(antigos.length){
+      // 0) guarda só os totais (mês/cidade/linha/vendedor) para o Mapa de calor — se falhar, NÃO apaga nada
+      try{ await arquivarResumoOrcamentos(antigos,1); }
+      catch(e){
+        console.warn('Arquivo de resumo indisponível; nada foi apagado.',e);
+        if(localStorage.getItem('bandeirante_aviso_resumo')!==hoje){ localStorage.setItem('bandeirante_aviso_resumo',hoje); toast('⚠️ Para guardar o histórico do Mapa antes de apagar orçamentos antigos, rode o SQL resumo_vendas.sql no Supabase. Nada foi apagado.',9000); }
+        return;
+      }
       const blob=new Blob([JSON.stringify({apagados_em:new Date().toISOString(),orcamentos:antigos},null,1)],{type:'application/json'});
       const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
       a.download='orcamentos-apagados-'+hoje+'.json'; document.body.appendChild(a); a.click(); a.remove();
       // 2) só apaga depois de gerar a cópia
-      await sbReq('DELETE','orcamentos',filtro);
+      try{ await sbReq('DELETE','orcamentos',filtro); }
+      catch(e){ try{ await arquivarResumoOrcamentos(antigos,-1); }catch(e2){} throw e; }
       toast('🧹 '+antigos.length+' orçamento(s) com mais de 60 dias foram apagados (cópia baixada).',6000);
       orcamentos=orcamentos.filter(o=>!(o.criado_em && o.criado_em<corte));
     }
@@ -5105,7 +5113,7 @@ async function renderAdmin(){
           <select id="mapa-periodo" onchange="renderMapaCalor()" style="font-size:13px">
             <option value="30">Últimos 30 dias</option>
             <option value="60" selected>Últimos 60 dias</option>
-            <option value="0">Tudo que está no histórico</option>
+            <option value="0">Histórico completo (atual + arquivo)</option>
           </select></div>
       </div>
       <div id="mapa-status" style="font-size:12px;color:var(--text2);margin-bottom:.5rem"></div>
@@ -6041,27 +6049,74 @@ async function _geoEstadosBR(){
     return _geoEstadosCache;
   }catch(e){ return null; }
 }
+function _resumoDeOrcamento(o,porId,mapaL){
+  const c=porId[o.cliente_id];
+  const base={mes:(o.criado_em||'').slice(0,7), cidade:((c&&c.cidade)||'').trim(), uf:((c&&c.estado)||'').toUpperCase().trim(), vendedor:(o.vendedor||'').trim()};
+  const aprov=o.status==='Aprovado';
+  const vl={}; _itensOrc(o).forEach(it=>{ const l=_linhaDoItem(it,mapaL); vl[l]=(vl[l]||0)+(parseFloat(it.preco)||0)*(parseInt(it.qtd)||1); });
+  const rows=Object.keys(vl).map(l=>Object.assign({},base,{linha:l,cotacoes:1,vendas:aprov?1:0,valor_cotado:vl[l],valor_vendido:aprov?vl[l]:0}));
+  const tot=parseFloat(o.total)||0;
+  rows.push(Object.assign({},base,{linha:'*',cotacoes:1,vendas:aprov?1:0,valor_cotado:tot,valor_vendido:aprov?tot:0}));
+  return rows;
+}
+let _resumoArquivoCache=null;
+async function carregarResumoArquivo(forcar){
+  if(_resumoArquivoCache && !forcar) return _resumoArquivoCache;
+  try{ _resumoArquivoCache=await sbGetTudo('resumo_vendas','id.asc'); }catch(e){ _resumoArquivoCache=[]; }
+  if(!Array.isArray(_resumoArquivoCache)) _resumoArquivoCache=[];
+  return _resumoArquivoCache;
+}
+// Guarda só os totais (mês, cidade, linha, vendedor) dos orçamentos que vão ser apagados.
+// sinal=-1 desfaz (usado se a exclusão falhar depois de arquivar).
+async function arquivarResumoOrcamentos(lista,sinal){
+  sinal=sinal||1;
+  const clis=await sbGetTudo('clientes','id.asc');
+  const porId={}; (clis||[]).forEach(c=>{ porId[c.id]=c; });
+  const mapaL=_mapaLinhasMap();
+  const ag={};
+  lista.forEach(o=>_resumoDeOrcamento(o,porId,mapaL).forEach(r=>{
+    const k=[r.mes,r.cidade,r.uf,r.linha,r.vendedor].join('|');
+    const a=ag[k]=ag[k]||{mes:r.mes,cidade:r.cidade,uf:r.uf,linha:r.linha,vendedor:r.vendedor,cotacoes:0,vendas:0,valor_cotado:0,valor_vendido:0};
+    a.cotacoes+=r.cotacoes; a.vendas+=r.vendas; a.valor_cotado+=r.valor_cotado; a.valor_vendido+=r.valor_vendido;
+  }));
+  const novos=Object.values(ag); if(!novos.length) return;
+  const meses=[...new Set(novos.map(r=>r.mes))].filter(Boolean);
+  const exist=await sbReq('GET','resumo_vendas','mes=in.('+meses.map(encodeURIComponent).join(',')+')&limit=100000');
+  const ex={}; (exist||[]).forEach(r=>{ ex[[r.mes,r.cidade,r.uf,r.linha,r.vendedor].join('|')]=r; });
+  const saida=novos.map(n=>{
+    const e=ex[[n.mes,n.cidade,n.uf,n.linha,n.vendedor].join('|')]||{};
+    return {mes:n.mes,cidade:n.cidade,uf:n.uf,linha:n.linha,vendedor:n.vendedor,
+      cotacoes:Math.max(0,(e.cotacoes||0)+sinal*n.cotacoes), vendas:Math.max(0,(e.vendas||0)+sinal*n.vendas),
+      valor_cotado:Math.max(0,(parseFloat(e.valor_cotado)||0)+sinal*n.valor_cotado), valor_vendido:Math.max(0,(parseFloat(e.valor_vendido)||0)+sinal*n.valor_vendido)};
+  });
+  for(let i=0;i<saida.length;i+=500){
+    await sbReq('POST','resumo_vendas','on_conflict=mes,cidade,uf,linha,vendedor',saida.slice(i,i+500),{'Prefer':'resolution=merge-duplicates,return=minimal'});
+  }
+  _resumoArquivoCache=null;
+}
 function _agregarCidadesMapa(dias,linhaSel){
   const porId={}; (clientes||[]).forEach(c=>{ porId[c.id]=c; });
   const corte=dias?Date.now()-dias*864e5:0;
   const mapaL=_mapaLinhasMap();
-  const ag={}, porLinha={}; let semCidade=0, total=0;
+  let rows=[];
   (orcamentos||[]).forEach(o=>{
     if(corte && new Date(o.criado_em).getTime()<corte) return;
-    const itens=_itensOrc(o);
-    const aprov=o.status==='Aprovado';
-    // valor por linha neste orçamento
-    const vl={}; itens.forEach(it=>{ const l=_linhaDoItem(it,mapaL); vl[l]=(vl[l]||0)+(parseFloat(it.preco)||0)*(parseInt(it.qtd)||1); });
-    Object.keys(vl).forEach(l=>{ const p=porLinha[l]=porLinha[l]||{cot:0,vendas:0,valor:0}; p.cot++; if(aprov){ p.vendas++; p.valor+=vl[l]; } });
-    if(linhaSel && !(linhaSel in vl)) return;
-    total++;
-    const c=porId[o.cliente_id];
-    if(!c||!(c.cidade||'').trim()){ semCidade++; return; }
-    const uf=(c.estado||'').toUpperCase().trim(), cid=c.cidade.trim();
+    rows=rows.concat(_resumoDeOrcamento(o,porId,mapaL));
+  });
+  if(!dias) rows=rows.concat(_resumoArquivoCache||[]);
+  const ag={}, porLinha={}; let semCidade=0, total=0;
+  const alvo=linhaSel||'*';
+  rows.forEach(r=>{
+    const cot=r.cotacoes||0, vendas=r.vendas||0, valor=parseFloat(r.valor_vendido)||0;
+    if(r.linha!=='*'){ const p=porLinha[r.linha]=porLinha[r.linha]||{cot:0,vendas:0,valor:0}; p.cot+=cot; p.vendas+=vendas; p.valor+=valor; }
+    if(r.linha!==alvo) return;
+    total+=cot;
+    const cid=(r.cidade||'').trim();
+    if(!cid){ semCidade+=cot; return; }
+    const uf=(r.uf||'').toUpperCase().trim();
     const k=_normTxt(cid)+'|'+uf;
     const a=ag[k]=ag[k]||{cidade:cid,uf,cot:0,vendas:0,valor:0};
-    a.cot++;
-    if(aprov){ a.vendas++; a.valor+= linhaSel ? vl[linhaSel] : (parseFloat(o.total)||0); }
+    a.cot+=cot; a.vendas+=vendas; a.valor+=valor;
   });
   return {lista:Object.values(ag), semCidade, total, porLinha};
 }
@@ -6072,6 +6127,7 @@ async function renderMapaCalor(){
   const metrica=document.getElementById('mapa-metrica')?.value||'cot';
   const dias=parseInt(document.getElementById('mapa-periodo')?.value)||0;
   const linhaSel=document.getElementById('mapa-linha')?.value||'';
+  if(!dias) await carregarResumoArquivo();
   const {lista,semCidade,total,porLinha}=_agregarCidadesMapa(dias,linhaSel);
   const selL=document.getElementById('mapa-linha');
   if(selL){ const nomesL=Object.keys(porLinha).sort(); const atual=selL.value; if(selL.options.length!==nomesL.length+1 || nomesL.some((n,i)=>selL.options[i+1].value!==n)){ selL.innerHTML='<option value="">Todas as linhas</option>'+nomesL.map(n=>'<option value="'+n.replace(/"/g,'&quot;')+'">'+n+'</option>').join(''); selL.value=nomesL.includes(atual)?atual:''; } }
@@ -6080,9 +6136,9 @@ async function renderMapaCalor(){
   const nomeMet={cot:'cotações',vendas:'vendas',valor:'valor vendido'}[metrica];
   const ord=lista.filter(a=>val(a)>0).sort((a,b)=>val(b)-val(a));
   rkEl.innerHTML=ord.length?`<div style="font-size:13px;font-weight:700;margin-bottom:.4rem">Ranking de cidades — ${nomeMet}</div>
-    <table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">#</th><th>Cidade</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th></tr>
-    ${ord.slice(0,30).map((a,i)=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${i+1}</td><td>${a.cidade}${a.uf?' / '+a.uf:''}</td><td>${a.cot}</td><td>${a.vendas}</td><td>R$ ${a.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td></tr>`).join('')}</table>`:'';
-  if(!linhaSel){ const lp=Object.entries(porLinha).sort((a,b)=>b[1].cot-a[1].cot); if(lp.length) rkEl.innerHTML+=`<div style="font-size:13px;font-weight:700;margin:1rem 0 .4rem">Por linha de produto</div><table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">Linha</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th></tr>${lp.map(([n,v])=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${n}</td><td>${v.cot}</td><td>${v.vendas}</td><td>R$ ${v.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td></tr>`).join('')}</table>`; }
+    <table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">#</th><th>Cidade</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th><th>Ticket médio</th></tr>
+    ${ord.slice(0,30).map((a,i)=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${i+1}</td><td>${a.cidade}${a.uf?' / '+a.uf:''}</td><td>${a.cot}</td><td>${a.vendas}</td><td>R$ ${a.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td><td>${a.vendas?'R$ '+(a.valor/a.vendas).toLocaleString('pt-BR',{maximumFractionDigits:0}):'—'}</td></tr>`).join('')}</table>`:'';
+  if(!linhaSel){ const lp=Object.entries(porLinha).sort((a,b)=>b[1].cot-a[1].cot); if(lp.length) rkEl.innerHTML+=`<div style="font-size:13px;font-weight:700;margin:1rem 0 .4rem">Por linha de produto</div><table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">Linha</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th><th>Ticket médio</th></tr>${lp.map(([n,v])=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${n}</td><td>${v.cot}</td><td>${v.vendas}</td><td>R$ ${v.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td><td>${v.vendas?'R$ '+(v.valor/v.vendas).toLocaleString('pt-BR',{maximumFractionDigits:0}):'—'}</td></tr>`).join('')}</table>`; }
   if(!ord.length){ stEl.textContent='Sem dados nesse período. '+(semCidade?semCidade+' orçamento(s) sem cidade no cliente.':''); mapEl.innerHTML=''; return; }
   _mapaGeoBusy=true;
   try{
@@ -6119,7 +6175,7 @@ async function renderMapaCalor(){
     if(pontos.length){
       const max=Math.max(...pontos.map(p=>val(p.a)))||1;
       L.heatLayer(pontos.map(p=>[p.g[0],p.g[1],Math.max(0.25,val(p.a)/max)]),{radius:32,blur:24,maxZoom:8,minOpacity:0.35}).addTo(map);
-      pontos.forEach(p=>L.circleMarker(p.g,{radius:4,color:'#185FA5',weight:1,fillOpacity:.8}).bindTooltip(p.a.cidade+(p.a.uf?' / '+p.a.uf:'')+' — '+fmtV(p.a)+' ('+p.a.cot+' cot., '+p.a.vendas+' vendas)').addTo(map));
+      pontos.forEach(p=>L.circleMarker(p.g,{radius:4,color:'#185FA5',weight:1,fillOpacity:.8}).bindTooltip(p.a.cidade+(p.a.uf?' / '+p.a.uf:'')+' — '+fmtV(p.a)+' ('+p.a.cot+' cot., '+p.a.vendas+' vendas'+(p.a.vendas?', ticket médio R$ '+Math.round(p.a.valor/p.a.vendas).toLocaleString('pt-BR'):'')+')').addTo(map));
       if(geo) map.fitBounds([[-34,-74],[5.5,-33]]); else map.fitBounds(L.latLngBounds(pontos.map(p=>p.g)).pad(0.3),{maxZoom:8});
     }
     if(!pontos.length && geo) map.fitBounds([[-34,-74],[5.5,-33]]);
