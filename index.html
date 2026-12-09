@@ -2858,6 +2858,7 @@ function s0(){
   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem;flex-wrap:wrap;gap:8px">
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-sm" style="color:var(--text2)" onclick="tratorNaoListado()">Trator não listado — digitar marca e modelo</button>
+      <button class="btn btn-sm" style="color:var(--text2)" onclick="pularTrator()" title="Só se o orçamento NÃO tiver adaptador nem joystick">Pular — sem adaptador/joystick</button>
     </div>
     <button class="btn btn-primary" onclick="goStep(1)" ${!st.adaptDB?'disabled':''}>Próximo <i class="ti ti-arrow-right"></i></button>
   </div>
@@ -2878,10 +2879,20 @@ function tratorInfo(){
   const ma=(t.marca||'').trim(), mo=(t.modelo||'').trim();
   return (ma.length>=2&&mo.length>=1)?{marca:ma,modelo:mo}:{marca:'',modelo:''};
 }
+function haAdaptadorSelecionado(){
+  return ADAPTADORES.some(a=>a.id!=='adp_nao' && getQtd(a.id)>0);
+}
+// O trator só é obrigatório quando o orçamento leva adaptador e/ou joystick.
+// Não vale para "estrutura avulsa" (cliente já tem a estrutura) nem para orçamentos só de implementos.
+function precisaTrator(){
+  if(st.semEstrutura || st.estruturaAvulsa) return false;
+  return haAdaptadorSelecionado() || haJoystickSelecionado();
+}
 function validarTrator(){
+  if(!precisaTrator()) return true;
   const t=tratorInfo();
   if(t.marca&&t.modelo) return true;
-  toast('⚠️ Informe o trator (marca e modelo) antes de continuar. Se não estiver na lista, use "Trator não listado".',6000);
+  toast('⚠️ Este orçamento tem adaptador/joystick: informe o trator (marca e modelo). Se não estiver na lista, use "Trator não listado".',6000);
   if(st.step!==0) goStep(0);
   return false;
 }
