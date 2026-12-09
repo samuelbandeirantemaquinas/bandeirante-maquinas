@@ -279,6 +279,10 @@ async function loadCatalogos(){
   }
 }
 
+// Links úteis (abrem em nova aba), mostrados junto com os Documentos úteis
+const LINKS_UTEIS=[
+  {nome:'BNDES — Catálogo do CFI (produtos da Bandeirante)',desc:'Consulta dos produtos credenciados no BNDES · códigos Finame e NCM',url:'https://ws.bndes.gov.br/cfi_catalogo/busca?q=87605374000119&tipo=produtos'}
+];
 // ── DOCUMENTOS ÚTEIS (arquivos avulsos, qualquer tipo, pasta "documentos/" no mesmo bucket) ──
 let DOCUMENTOS_UTEIS = [];
 async function loadDocumentosUteis(){
@@ -622,7 +626,7 @@ let IMPLEMENTOS = [
 ];
 
 let currentTab = 'orcamento';
-let st = {step:0,marcaSel:null,modeloSel:null,adaptDB:null,clienteSel:null,acrescimo:0,ajustes:{},ajustesTipo:{},pgto:'',frete:'',obs:'',vendedor:'',semEstrutura:false,estruturaAvulsa:null,mostrarEstruturaAvulsa:false,qtds:{},descAdaptJD6000:false,descAdaptTop5:false};
+let st = {step:0,tratorLivre:null,mostrarTratorLivre:false,marcaSel:null,modeloSel:null,adaptDB:null,clienteSel:null,acrescimo:0,ajustes:{},ajustesTipo:{},pgto:'',frete:'',obs:'',vendedor:'',semEstrutura:false,estruturaAvulsa:null,mostrarEstruturaAvulsa:false,qtds:{},descAdaptJD6000:false,descAdaptTop5:false};
 let clientes = [];
 let orcamentos = [];
 let vendedores = [];
@@ -1117,6 +1121,7 @@ function validarFreteCIF(freteValor, listaProdutos, freteFieldId, cliente, cidad
   return false;
 }
 function irParaResumo(){
+  if(!validarTrator()) return;
   if(!validarFreteCIF(g('cli-frete')||st.frete||'', null, 'cli-frete', st.clienteSel, 'cli-cidade')) return;
   goStep(6);renderStep();
 }
@@ -1184,8 +1189,15 @@ function montarTelaCatalogos(){
     }).join('')}
     ${cats.every(c=>!CATALOGOS_DISPONIVEIS[c.id])?'<div style="font-size:12px;color:var(--text2);text-align:center;padding:2rem 0">Nenhum catálogo foi enviado ainda.</div>':''}
 
-    ${DOCUMENTOS_UTEIS.length?`
+    ${(LINKS_UTEIS.length||DOCUMENTOS_UTEIS.length)?`
     <div style="font-size:13px;font-weight:700;color:var(--text);margin:1.25rem 0 .6rem">Documentos úteis</div>
+    ${LINKS_UTEIS.map(l=>`<div style="display:flex;align-items:center;gap:14px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:.85rem 1.1rem;margin-bottom:10px;box-shadow:var(--shadow)">
+      <div style="width:40px;height:40px;border-radius:var(--radius);background:var(--bg);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+        <i class="ti ti-external-link" style="font-size:20px;color:var(--blue,#185FA5)"></i>
+      </div>
+      <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;word-break:break-word">${l.nome}</div><div style="font-size:11px;color:var(--text2);margin-top:2px">${l.desc||'Abre em uma nova aba'}</div></div>
+      <a class="btn btn-sm btn-primary" href="${l.url}" target="_blank" rel="noopener noreferrer"><i class="ti ti-external-link"></i> Abrir</a>
+    </div>`).join('')}
     ${DOCUMENTOS_UTEIS.map(d=>`<div style="display:flex;align-items:center;gap:14px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:.85rem 1.1rem;margin-bottom:10px;box-shadow:var(--shadow)">
       <div style="width:40px;height:40px;border-radius:var(--radius);background:var(--bg);display:flex;align-items:center;justify-content:center;flex-shrink:0">
         <i class="ti ti-file-text" style="font-size:20px;color:var(--text2)"></i>
@@ -2821,7 +2833,7 @@ function renderOrcamento(){
   renderProg(); renderStep();
 }
 function novoOrcamento(){
-  st={step:0,marcaSel:null,modeloSel:null,adaptDB:null,clienteSel:null,acrescimo:0,ajustes:{},ajustesTipo:{},pgto:'',frete:'',obs:'',vendedor:'',semEstrutura:false,estruturaAvulsa:null,mostrarEstruturaAvulsa:false,qtds:{},descAdaptJD6000:false,descAdaptTop5:false};
+  st={step:0,tratorLivre:null,mostrarTratorLivre:false,marcaSel:null,modeloSel:null,adaptDB:null,clienteSel:null,acrescimo:0,ajustes:{},ajustesTipo:{},pgto:'',frete:'',obs:'',vendedor:'',semEstrutura:false,estruturaAvulsa:null,mostrarEstruturaAvulsa:false,qtds:{},descAdaptJD6000:false,descAdaptTop5:false};
   showTab('orcamento');
 }
 function renderProg(){
@@ -2845,12 +2857,48 @@ function s0(){
   ${m?`<div style="margin-bottom:.75rem"><input type="text" id="busca-modelo" oninput="filtrarModelos()" placeholder="Buscar modelo..." autocomplete="off"></div><div id="modelo-list" style="max-height:280px;overflow-y:auto"></div>`:''}
   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem;flex-wrap:wrap;gap:8px">
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-sm" style="color:var(--text2)" onclick="pularTrator()">Pular — trator não listado</button>
+      <button class="btn btn-sm" style="color:var(--text2)" onclick="tratorNaoListado()">Trator não listado — digitar marca e modelo</button>
     </div>
     <button class="btn btn-primary" onclick="goStep(1)" ${!st.adaptDB?'disabled':''}>Próximo <i class="ti ti-arrow-right"></i></button>
-  </div>`;
+  </div>
+  ${st.mostrarTratorLivre?`<div style="margin-top:.75rem;padding:.75rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg)">
+    <div style="font-size:12px;font-weight:600;margin-bottom:.5rem">Informe o trator (obrigatório)</div>
+    <div class="fr2">
+      <div class="ig"><label>Marca *</label><input type="text" id="trator-livre-marca" value="${(st.tratorLivre?.marca||'').replace(/"/g,'&quot;')}" placeholder="Ex.: Valtra" autocomplete="off"></div>
+      <div class="ig"><label>Modelo *</label><input type="text" id="trator-livre-modelo" value="${(st.tratorLivre?.modelo||'').replace(/"/g,'&quot;')}" placeholder="Ex.: BM 110" autocomplete="off"></div>
+    </div>
+    <button class="btn btn-primary btn-sm" onclick="confirmarTratorLivre()">Continuar <i class="ti ti-arrow-right"></i></button>
+  </div>`:''}`;
 }
-function selMarca(id){st.marcaSel=id;st.modeloSel=null;st.adaptDB=null;st.semEstrutura=false;st.estruturaAvulsa=null;st.mostrarEstruturaAvulsa=false;st.descAdaptJD6000=false;st.descAdaptTop5=false;renderStep();setTimeout(()=>{const el=document.getElementById('busca-modelo');if(el)filtrarModelos();},50);}
+// Trator do orçamento: o escolhido na lista OU o digitado (trator não listado). Obrigatório.
+function tratorInfo(){
+  const m=st.marcaSel?MARCAS.find(x=>x.id===st.marcaSel):null;
+  if(m&&st.modeloSel) return {marca:m.label,modelo:st.modeloSel};
+  const t=st.tratorLivre||{};
+  const ma=(t.marca||'').trim(), mo=(t.modelo||'').trim();
+  return (ma.length>=2&&mo.length>=1)?{marca:ma,modelo:mo}:{marca:'',modelo:''};
+}
+function validarTrator(){
+  const t=tratorInfo();
+  if(t.marca&&t.modelo) return true;
+  toast('⚠️ Informe o trator (marca e modelo) antes de continuar. Se não estiver na lista, use "Trator não listado".',6000);
+  if(st.step!==0) goStep(0);
+  return false;
+}
+function tratorNaoListado(){
+  st.marcaSel=null;st.modeloSel=null;st.adaptDB=null;limparQtds(CARREGADORES);
+  st.semEstrutura=false;st.estruturaAvulsa=null;st.mostrarEstruturaAvulsa=false;st.descAdaptJD6000=false;st.descAdaptTop5=false;
+  st.mostrarTratorLivre=true; renderStep();
+  setTimeout(()=>{ document.getElementById('trator-livre-marca')?.focus(); },50);
+}
+function confirmarTratorLivre(){
+  const ma=(document.getElementById('trator-livre-marca')?.value||'').trim();
+  const mo=(document.getElementById('trator-livre-modelo')?.value||'').trim();
+  if(ma.length<2||!mo){ toast('⚠️ Preencha a marca e o modelo do trator.',4000); return; }
+  st.tratorLivre={marca:ma,modelo:mo}; st.mostrarTratorLivre=false;
+  goStep(1);
+}
+function selMarca(id){st.tratorLivre=null;st.mostrarTratorLivre=false;st.marcaSel=id;st.modeloSel=null;st.adaptDB=null;st.semEstrutura=false;st.estruturaAvulsa=null;st.mostrarEstruturaAvulsa=false;st.descAdaptJD6000=false;st.descAdaptTop5=false;renderStep();setTimeout(()=>{const el=document.getElementById('busca-modelo');if(el)filtrarModelos();},50);}
 function filtrarModelos(){renderModelos((document.getElementById('busca-modelo')?.value||'').toLowerCase());}
 function renderModelos(busca){
   const el=document.getElementById('modelo-list');if(!el||!st.marcaSel)return;
@@ -3596,6 +3644,7 @@ function s6(){
 }
 
 async function salvarOrcamento(){
+  if(!validarTrator()) return;
   if(!validarCidadeUF(st.clienteSel,'cli-cidade')) return;
   if(!validarPgtoFrete(g('cli-pgto')||st.pgto||'', g('cli-frete')||st.frete||'', 'cli-pgto','cli-frete')) return;
   if(!validarFreteCIF(g('cli-frete')||st.frete||'', null, 'cli-frete', st.clienteSel, 'cli-cidade')) return;
@@ -3617,7 +3666,7 @@ async function salvarOrcamento(){
       cliente_id:st.clienteSel?.id||null,
       ...cidadeUfDe(st.clienteSel,'cli-cidade'),
       cliente_nome:g('cli-nome')||st.clienteSel?.nome||null,
-      trator_marca:m?.label||null,trator_modelo:st.modeloSel||null,
+      trator_marca:tratorInfo().marca||null,trator_modelo:tratorInfo().modelo||null,
       estrutura:car?.estrutura||null,
       adaptador_cod:st.adaptDB?.adaptador||null,
       adapt_obs:st.adaptDB?.obs||null,
@@ -3643,6 +3692,7 @@ async function salvarOrcamento(){
 }
 
 function gerarPDF(){
+  if(!validarTrator()) return;
   if(!validarCidadeUF(st.clienteSel,'cli-cidade')) return;
   if(!validarPgtoFrete(g('cli-pgto')||st.pgto||'', g('cli-frete')||st.frete||'', 'cli-pgto','cli-frete')) return;
   if(!validarFreteCIF(g('cli-frete')||st.frete||'', null, 'cli-frete', st.clienteSel, 'cli-cidade')) return;
@@ -3878,9 +3928,8 @@ function gerarPDF(){
   const infoRows = [];
   if(pgto) infoRows.push({label:'Condição de Pagamento:', val:textoCondicaoSelecionada('cli-pgto',pgto)});
   if(frete) infoRows.push({label:'Transportadora / Frete:', val:frete});
+  { const ti=tratorInfo(); if(ti.marca&&ti.modelo){ infoRows.push({label:'Marca:', val:ti.marca}); infoRows.push({label:'Modelo:', val:ti.modelo}); } }
   if(m&&st.modeloSel){
-    infoRows.push({label:'Marca:', val:m.label});
-    infoRows.push({label:'Modelo:', val:st.modeloSel});
     if(st.adaptDB){
       if(st.adaptDB.estrutura) infoRows.push({label:'Estrutura:', val:st.adaptDB.estrutura});
       if(st.adaptDB.adaptador) infoRows.push({label:'Adaptador (código):', val:st.adaptDB.adaptador});
