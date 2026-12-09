@@ -869,25 +869,88 @@ async function sbPostOrcamento(body){
   delete b2.cotacao_usd;
   return sbPost('orcamentos',b2);
 }
-// Cidade/UF do orçamento: vale o que está escrito no campo "Cidade / UF"; se faltar algo, completa com o cadastro do cliente.
-function cidadeUfDe(cliente,fieldId){
-  let cid='', uf='';
-  const t=((document.getElementById(fieldId)||{}).value||'').trim();
-  if(t){
-    const m=/^(.*?)[\s\/\-,]+([A-Za-z]{2})$/.exec(t);
-    if(m){ cid=m[1].replace(/[\s\/\-,]+$/,'').trim(); uf=m[2].toUpperCase(); }
-    else cid=t;
-  }
-  if(!cid) cid=((cliente&&cliente.cidade)||'').trim();
-  if(!uf) uf=((cliente&&cliente.estado)||'').trim().toUpperCase();
-  return {cidade:cid,estado:uf};
+// ---- Cidade/UF padronizadas (lista oficial de municípios do IBGE) ----
+const UFS_BR=['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+const _MUN_CACHE={};
+async function municipiosDaUF(uf){
+  if(!uf) return null;
+  if(_MUN_CACHE[uf]) return _MUN_CACHE[uf];
+  try{ const c=JSON.parse(localStorage.getItem('bandeirante_mun_'+uf)||'null'); if(Array.isArray(c)&&c.length) return (_MUN_CACHE[uf]=c); }catch(e){}
+  try{
+    const r=await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/estados/'+uf+'/municipios');
+    const j=await r.json();
+    const nomes=(j||[]).map(m=>m.nome).filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+    if(nomes.length){ _MUN_CACHE[uf]=nomes; try{ localStorage.setItem('bandeirante_mun_'+uf,JSON.stringify(nomes)); }catch(e){} return nomes; }
+  }catch(e){ console.warn('Lista de municípios (IBGE) indisponível para '+uf,e); }
+  return null;
 }
+function _canonCidade(lista,txt){ const k=_normTxt(txt); return (lista||[]).find(n=>_normTxt(n)===k)||''; }
+function campoCidadeUF(p,cidadeIni,ufIni){
+  const esc=v=>String(v||'').replace(/"/g,'&quot;');
+  return `<div class="fr2">
+    <div class="ig"><label>UF *</label><select id="${p}-uf" data-cuf="${p}" data-cidade-ini="${esc(cidadeIni)}" data-uf-ini="${esc(ufIni)}" onchange="ufMudou('${p}')"><option value="">Selecione</option>${UFS_BR.map(u=>`<option value="${u}">${u}</option>`).join('')}</select></div>
+    <div class="ig"><label>Cidade *</label><input type="text" id="${p}-cidade" list="${p}-cidades" autocomplete="off" placeholder="Escolha a UF primeiro" disabled onchange="cidadeConferir('${p}')"><datalist id="${p}-cidades"></datalist></div>
+  </div>`;
+}
+async function ufMudou(p){
+  const su=document.getElementById(p+'-uf'), ci=document.getElementById(p+'-cidade'), dl=document.getElementById(p+'-cidades');
+  if(!su||!ci||!dl) return;
+  const uf=su.value; dl.innerHTML='';
+  ci.disabled=!uf; ci.placeholder=uf?'Digite e escolha a cidade':'Escolha a UF primeiro';
+  if(!uf){ ci.value=''; return; }
+  ci.placeholder='Carregando cidades…';
+  const nomes=await municipiosDaUF(uf);
+  if(su.value!==uf) return;
+  ci.placeholder='Digite e escolha a cidade';
+  if(nomes){
+    dl.innerHTML=nomes.map(n=>'<option value="'+n.replace(/"/g,'&quot;')+'">').join('');
+    if(ci.value){ const c=_canonCidade(nomes,ci.value); ci.value=c; }
+  }
+}
+function cidadeConferir(p){
+  const su=document.getElementById(p+'-uf'), ci=document.getElementById(p+'-cidade'); if(!su||!ci) return;
+  const l=_MUN_CACHE[su.value]; const v=ci.value.trim();
+  if(!v){ ci.style.borderColor=''; return; }
+  if(!l) return; // lista indisponível (sem internet): aceita o texto
+  const c=_canonCidade(l,v);
+  if(c){ ci.value=c; ci.style.borderColor=''; }
+  else{ ci.value=''; ci.style.borderColor='#dc3545'; toast('⚠️ Escolha a cidade na lista que aparece enquanto você digita.',4000); }
+}
+async function setCidadeUF(p,cidade,uf){
+  uf=String(uf||'').toUpperCase().trim(); if(!UFS_BR.includes(uf)) uf='';
+  const su=document.getElementById(p+'-uf'), ci=document.getElementById(p+'-cidade'); if(!su||!ci) return;
+  su.value=uf; ci.value=cidade||''; ci.style.borderColor='';
+  await ufMudou(p);
+  if(cidade && uf){ const l=_MUN_CACHE[uf]; if(l) ci.value=_canonCidade(l,cidade); }
+}
+(function(){
+  const iniciar=()=>{
+    const varrer=()=>document.querySelectorAll('select[data-cuf]').forEach(el=>{
+      if(el.dataset.cufOk) return; el.dataset.cufOk='1';
+      const ci=el.dataset.cidadeIni||'', uf=el.dataset.ufIni||'';
+      if(uf||ci) setCidadeUF(el.dataset.cuf,ci,uf);
+    });
+    new MutationObserver(varrer).observe(document.body,{childList:true,subtree:true});
+    varrer();
+  };
+  if(document.body) iniciar(); else document.addEventListener('DOMContentLoaded',iniciar);
+})();
+function cidadeUfDe(cliente,fieldId){
+  const p=fieldId.replace(/-cidade$/,'');
+  return {cidade:((document.getElementById(fieldId)||{}).value||'').trim(), estado:((document.getElementById(p+'-uf')||{}).value||'').toUpperCase()};
+}
+function cidadeUfTexto(p){ const {cidade,estado}=cidadeUfDe(null,p+'-cidade'); return cidade&&estado?cidade+' / '+estado:(cidade||''); }
 function validarCidadeUF(cliente,fieldId){
+  const p=fieldId.replace(/-cidade$/,'');
+  const su=document.getElementById(p+'-uf'), ci=document.getElementById(fieldId);
   const {cidade,estado}=cidadeUfDe(cliente,fieldId);
-  const el=document.getElementById(fieldId);
-  if(cidade.length>=2 && UF_NOME_MAPA[estado]){ if(el) el.style.borderColor=''; return true; }
-  if(el){ el.style.borderColor='#dc3545'; try{ el.scrollIntoView({block:'center'}); el.focus(); }catch(e){} }
-  toast('⚠️ Informe a cidade e o estado (UF) do cliente. Exemplo: Rio Verde / GO',5000);
+  let falha=null;
+  if(!UFS_BR.includes(estado)) falha=su;
+  else if(cidade.length<2) falha=ci;
+  else if(_MUN_CACHE[estado] && !_canonCidade(_MUN_CACHE[estado],cidade)) falha=ci;
+  if(!falha){ if(su) su.style.borderColor=''; if(ci) ci.style.borderColor=''; return true; }
+  falha.style.borderColor='#dc3545'; try{ falha.scrollIntoView({block:'center'}); falha.focus(); }catch(e){}
+  toast('⚠️ Selecione a UF e a cidade do cliente na lista.',5000);
   return false;
 }
 async function carregarCotacaoUSD(){
@@ -1015,6 +1078,8 @@ const SALDO_EXTRA_MIN_CIF_PCT_OUTROS = 7;
 // fim do campo Cidade (ex: "Passo Fundo RS", "Passo Fundo / RS"). Sem UF → usa o mínimo dos demais estados.
 function ufParaFrete(cliente, cidadeFieldId){
   let uf = ((cliente&&cliente.estado)||'').trim().toUpperCase();
+  const _suf=document.getElementById(String(cidadeFieldId||'').replace(/-cidade$/,'-uf'));
+  if(_suf && _suf.value) uf=_suf.value.toUpperCase();
   if(!uf){
     const t = ((document.getElementById(cidadeFieldId)||{}).value||'').trim();
     const m = /(?:^|[\s\/\-,])([A-Za-z]{2})\s*$/.exec(t);
@@ -1400,8 +1465,8 @@ function gerarOrcRasthor(){
       </div>
       <div class="fr2">
         <div class="ig"><label>Telefone</label><input type="text" id="rc-tel" placeholder="(xx) xxxxx-xxxx"></div>
-        <div class="ig"><label>Cidade / UF *</label><input type="text" id="rc-cidade" placeholder="Ex.: Rio Verde / GO"></div>
       </div>
+      ${campoCidadeUF('rc','','')}
       <div class="fr2">
         <div class="ig"><label>CEP</label><input type="text" id="rc-cep" placeholder="00000-000"></div>
       </div>
@@ -1490,7 +1555,7 @@ function selecionarCliRasthor(id){
   document.getElementById('rc-nome').value=c.nome||'';
   document.getElementById('rc-empresa').value=c.empresa||'';
   document.getElementById('rc-tel').value=c.tel||'';
-  document.getElementById('rc-cidade').value=(c.cidade||'')+' '+(c.estado||'');
+  setCidadeUF('rc',c.cidade,c.estado);
   document.getElementById('rc-vendedor').value=c.vendedor||'';
   const sel=document.getElementById('rasthor-cli-sel');
   if(sel) sel.innerHTML=`<div style="display:flex;align-items:center;gap:8px;background:var(--blue-light);border-radius:var(--radius-sm);padding:.5rem .75rem">
@@ -1628,7 +1693,7 @@ function gerarPDFRasthor(){
 
   // Dados cliente
   const nome=(gr('rc-nome')||'').toUpperCase();
-  const empresa=gr('rc-empresa');const tel=gr('rc-tel');const cidade=gr('rc-cidade');
+  const empresa=gr('rc-empresa');const tel=gr('rc-tel');const cidade=cidadeUfTexto('rc');
   const pgto=gr('rc-pgto');const frete=gr('rc-frete');const obs=gr('rc-obs');
   const vendedor=gr('rc-vendedor')||document.getElementById('rc-vendedor')?.value||st.vendedor||currentPerfil?.nome||'—';
   const cpf=rasthorClienteSel?.cpfcnpj||'';
@@ -1966,8 +2031,8 @@ function abrirFormProduto(tipo) {
       </div>
       <div class="fr2">
         <div class="ig"><label>Telefone</label><input type="text" id="gn-tel" placeholder="(xx) xxxxx-xxxx"></div>
-        <div class="ig"><label>Cidade / UF *</label><input type="text" id="gn-cidade" placeholder="Ex.: Rio Verde / GO"></div>
       </div>
+      ${campoCidadeUF('gn','','')}
       <div class="fr2">
         <div class="ig"><label>CPF/CNPJ</label><input type="text" id="gn-cpf" placeholder="000.000.000-00"></div>
         <div class="ig"><label>Inscrição Estadual</label><input type="text" id="gn-ie" placeholder="Opcional"></div>
@@ -2176,7 +2241,7 @@ function selecionarCliGen(id){
   document.getElementById('gn-nome').value=c.nome||'';
   document.getElementById('gn-empresa').value=c.empresa||'';
   document.getElementById('gn-tel').value=c.tel||'';
-  document.getElementById('gn-cidade').value=(c.cidade||'')+' '+(c.estado||'');
+  setCidadeUF('gn',c.cidade,c.estado);
   const gnCpfEl=document.getElementById('gn-cpf'); if(gnCpfEl) gnCpfEl.value=c.cpfcnpj||'';
   const gnIeEl=document.getElementById('gn-ie'); if(gnIeEl) gnIeEl.value=c.ie||'';
   const gnRuaEl=document.getElementById('gn-rua'); if(gnRuaEl) gnRuaEl.value=c.rua||'';
@@ -2264,7 +2329,7 @@ function gerarPDFGenerico(){
   const nome=(gn('gn-nome')||'').toUpperCase();
   const empresa=gn('gn-empresa');
   const tel=gn('gn-tel');
-  const cidade=gn('gn-cidade');
+  const cidade=cidadeUfTexto('gn');
   const pgto=gn('gn-pgto');
   const frete=gn('gn-frete');
   const obs=gn('gn-obs');
@@ -3052,8 +3117,8 @@ function s5(){
     </div>
     <div class="fr2">
       <div class="ig"><label>Telefone</label><input type="text" id="cli-tel" value="${st.clienteSel?.tel||''}" placeholder="(xx) xxxxx-xxxx"></div>
-      <div class="ig"><label>Cidade / UF *</label><input type="text" id="cli-cidade" placeholder="Ex.: Rio Verde / GO" value="${st.clienteSel?((st.clienteSel.cidade||'')+' '+(st.clienteSel.estado||'')).trim():''}"></div>
     </div>
+    ${campoCidadeUF('cli',st.clienteSel?.cidade||'',st.clienteSel?.estado||'')}
     <div class="fr2">
       <div class="ig"><label>CPF/CNPJ</label><input type="text" id="cli-cpf" value="${st.clienteSel?.cpfcnpj||''}" placeholder="000.000.000-00"></div>
       <div class="ig"><label>Inscrição Estadual</label><input type="text" id="cli-ie" value="${st.clienteSel?.ie||''}" placeholder="Opcional"></div>
@@ -3173,10 +3238,9 @@ function abrirCadastroRapidoCliente(callbackFnName){
         <div class="ig"><label>Empresa</label><input type="text" id="cr-empresa" placeholder="Fazenda / Empresa"></div>
         <div class="fr2">
           <div class="ig"><label>Telefone</label><input type="text" id="cr-tel" placeholder="(xx) xxxxx-xxxx"></div>
-          <div class="ig"><label>Cidade</label><input type="text" id="cr-cidade" placeholder="Cidade"></div>
+          ${campoCidadeUF('cr','','')}
         </div>
         <div class="fr2">
-          <div class="ig"><label>UF</label><input type="text" id="cr-estado" placeholder="RS" maxlength="2"></div>
           <div class="ig"><label>CPF/CNPJ</label><input type="text" id="cr-cpfcnpj" placeholder="Opcional"></div>
         </div>
         <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:.5rem" onclick="salvarClienteRapido()">
@@ -3186,7 +3250,7 @@ function abrirCadastroRapidoCliente(callbackFnName){
     </div>`);
   }
   const m=document.getElementById('modal-cli-rapido');
-  ['cr-nome','cr-empresa','cr-tel','cr-cidade','cr-estado','cr-cpfcnpj'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  ['cr-nome','cr-empresa','cr-tel','cr-cidade','cr-uf','cr-cpfcnpj'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   const erro=document.getElementById('cli-rapido-erro');if(erro)erro.style.display='none';
   m.style.display='block';
   setTimeout(()=>document.getElementById('cr-nome')?.focus(),100);
@@ -3209,7 +3273,7 @@ async function salvarClienteRapido(){
     empresa:document.getElementById('cr-empresa')?.value||'',
     tel:document.getElementById('cr-tel')?.value||'',
     cidade:document.getElementById('cr-cidade')?.value||'',
-    estado:(document.getElementById('cr-estado')?.value||'').toUpperCase(),
+    estado:(document.getElementById('cr-uf')?.value||'').toUpperCase(),
     cpfcnpj:document.getElementById('cr-cpfcnpj')?.value||'',
     vendedor:currentPerfil?.nome||''
   };
@@ -3497,7 +3561,7 @@ function s6(){
     <hr class="divider">
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:.75rem;font-size:12px">
       <div><div style="color:var(--text2);font-size:10px">Cliente</div><div style="font-weight:600">${nomeCliente}</div></div>
-      <div><div style="color:var(--text2);font-size:10px">Cidade</div><div style="font-weight:600">${g('cli-cidade')||st.clienteSel?.cidade||'—'}</div></div>
+      <div><div style="color:var(--text2);font-size:10px">Cidade</div><div style="font-weight:600">${cidadeUfTexto('cli')||st.clienteSel?.cidade||'—'}</div></div>
       ${g('cli-frete')?`<div style="grid-column:1/-1"><div style="color:var(--text2);font-size:10px">Frete</div><div style="font-weight:600">${g('cli-frete')}</div></div>`:''}
       ${(g('cli-pgto')||st.pgto)?`<div style="grid-column:1/-1"><div style="color:var(--text2);font-size:10px">Pagamento</div><div style="font-weight:600">${g('cli-pgto')||st.pgto}</div></div>`:''}
     </div>
@@ -3595,7 +3659,7 @@ function gerarPDF(){
   const hoje=new Date().toLocaleDateString('pt-BR');
   const nomeCliente=(g('cli-nome')||st.clienteSel?.nome||'').toUpperCase();
   const vendedor=(g('cli-vendedor')||document.getElementById('cli-vendedor')?.value||st.vendedor||currentPerfil?.nome||st.clienteSel?.vendedor||'—');
-  const cidade=g('cli-cidade')||st.clienteSel?.cidade||'';
+  const cidade=cidadeUfTexto('cli')||st.clienteSel?.cidade||'';
   const tel=g('cli-tel')||st.clienteSel?.tel||'';
   const empresa=g('cli-empresa')||st.clienteSel?.empresa||'';
   const cpf=g('cli-cpf')||st.clienteSel?.cpfcnpj||'';
@@ -4087,8 +4151,7 @@ function showFormCliente(c){
         <div class="ig"><label>Bairro</label><input type="text" id="f-bairro" value="${c?.bairro||''}" placeholder="Bairro"></div>
       </div>
       <div class="fr3">
-        <div class="ig"><label>Cidade</label><input type="text" id="f-cidade" value="${c?.cidade||''}" placeholder="Cidade"></div>
-        <div class="ig"><label>UF</label><input type="text" id="f-estado" value="${c?.estado||''}" placeholder="RS" maxlength="2"></div>
+        ${campoCidadeUF('f',c?.cidade||'',c?.estado||'')}
         <div class="ig"><label>CEP</label><input type="text" id="f-cep" value="${c?.cep||''}" placeholder="00000-000"></div>
       </div>
     </div>
@@ -4114,7 +4177,7 @@ async function salvarCliente(id){
   const nome=g('f-nome').trim();
   if(!nome){const e=document.getElementById('f-erro');e.textContent='Nome é obrigatório.';e.style.display='block';return;}
   const body={nome,empresa:g('f-empresa'),cpfcnpj:g('f-cpfcnpj'),ie:g('f-ie'),tel:g('f-tel'),email:g('f-email'),
-    rua:g('f-rua'),bairro:g('f-bairro'),cidade:g('f-cidade'),estado:g('f-estado').toUpperCase(),
+    rua:g('f-rua'),bairro:g('f-bairro'),cidade:g('f-cidade'),estado:g('f-uf').toUpperCase(),
     cep:g('f-cep'),tipo:g('f-tipo'),vendedor:g('f-vendedor'),obs:g('f-obs')};
   try{
     if(id&&id!=='null'){await sbReq('PATCH','clientes','id=eq.'+id,body);}
@@ -5141,6 +5204,8 @@ async function renderAdmin(){
             <option value="vendas">Nº de vendas</option>
             <option value="valor">Valor vendido (R$)</option>
           </select></div>
+        <div class="ig" style="margin:0"><label>Vendedor</label>
+          <select id="mapa-vendedor" onchange="renderMapaCalor()" style="font-size:13px"><option value="">Todos os vendedores</option></select></div>
         <div class="ig" style="margin:0"><label>Linha de produto</label>
           <select id="mapa-linha" onchange="renderMapaCalor()" style="font-size:13px"><option value="">Todas as linhas</option></select></div>
         <div class="ig" style="margin:0"><label>Período</label>
@@ -6128,7 +6193,7 @@ async function arquivarResumoOrcamentos(lista,sinal){
   }
   _resumoArquivoCache=null;
 }
-function _agregarCidadesMapa(dias,linhaSel){
+function _agregarCidadesMapa(dias,linhaSel,vendSel){
   const porId={}; (clientes||[]).forEach(c=>{ porId[c.id]=c; });
   const corte=dias?Date.now()-dias*864e5:0;
   const mapaL=_mapaLinhasMap();
@@ -6138,9 +6203,12 @@ function _agregarCidadesMapa(dias,linhaSel){
     rows=rows.concat(_resumoDeOrcamento(o,porId,mapaL));
   });
   if(!dias) rows=rows.concat(_resumoArquivoCache||[]);
-  const ag={}, porLinha={}; let semCidade=0, total=0;
+  const ag={}, porLinha={}, porVend={}; let semCidade=0, total=0;
   const alvo=linhaSel||'*';
   rows.forEach(r=>{
+    const vn=(r.vendedor||'').trim()||'(sem vendedor)';
+    if(r.linha===alvo){ const pv=porVend[vn]=porVend[vn]||{cot:0,vendas:0,valor:0}; pv.cot+=(r.cotacoes||0); pv.vendas+=(r.vendas||0); pv.valor+=(parseFloat(r.valor_vendido)||0); }
+    if(vendSel && vn!==vendSel) return;
     const cot=r.cotacoes||0, vendas=r.vendas||0, valor=parseFloat(r.valor_vendido)||0;
     if(r.linha!=='*'){ const p=porLinha[r.linha]=porLinha[r.linha]||{cot:0,vendas:0,valor:0}; p.cot+=cot; p.vendas+=vendas; p.valor+=valor; }
     if(r.linha!==alvo) return;
@@ -6152,7 +6220,7 @@ function _agregarCidadesMapa(dias,linhaSel){
     const a=ag[k]=ag[k]||{cidade:cid,uf,cot:0,vendas:0,valor:0};
     a.cot+=cot; a.vendas+=vendas; a.valor+=valor;
   });
-  return {lista:Object.values(ag), semCidade, total, porLinha};
+  return {lista:Object.values(ag), semCidade, total, porLinha, porVend};
 }
 async function renderMapaCalor(){
   if(_mapaGeoBusy) return;
@@ -6162,7 +6230,10 @@ async function renderMapaCalor(){
   const dias=parseInt(document.getElementById('mapa-periodo')?.value)||0;
   const linhaSel=document.getElementById('mapa-linha')?.value||'';
   if(!dias) await carregarResumoArquivo();
-  const {lista,semCidade,total,porLinha}=_agregarCidadesMapa(dias,linhaSel);
+  const vendSel=document.getElementById('mapa-vendedor')?.value||'';
+  const {lista,semCidade,total,porLinha,porVend}=_agregarCidadesMapa(dias,linhaSel,vendSel);
+  const selV=document.getElementById('mapa-vendedor');
+  if(selV){ const nv=Object.keys(porVend).sort((a,b)=>a.localeCompare(b,'pt-BR')); const at=selV.value; if(selV.options.length!==nv.length+1 || nv.some((n,i)=>selV.options[i+1].value!==n)){ selV.innerHTML='<option value="">Todos os vendedores</option>'+nv.map(n=>'<option value="'+n.replace(/"/g,'&quot;')+'">'+n+'</option>').join(''); selV.value=nv.includes(at)?at:''; } }
   const selL=document.getElementById('mapa-linha');
   if(selL){ const nomesL=Object.keys(porLinha).sort(); const atual=selL.value; if(selL.options.length!==nomesL.length+1 || nomesL.some((n,i)=>selL.options[i+1].value!==n)){ selL.innerHTML='<option value="">Todas as linhas</option>'+nomesL.map(n=>'<option value="'+n.replace(/"/g,'&quot;')+'">'+n+'</option>').join(''); selL.value=nomesL.includes(atual)?atual:''; } }
   const val=a=>metrica==='valor'?a.valor:(metrica==='vendas'?a.vendas:a.cot);
@@ -6172,6 +6243,7 @@ async function renderMapaCalor(){
   rkEl.innerHTML=ord.length?`<div style="font-size:13px;font-weight:700;margin-bottom:.4rem">Ranking de cidades — ${nomeMet}</div>
     <table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">#</th><th>Cidade</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th><th>Ticket médio</th></tr>
     ${ord.slice(0,30).map((a,i)=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${i+1}</td><td>${a.cidade}${a.uf?' / '+a.uf:''}</td><td>${a.cot}</td><td>${a.vendas}</td><td>R$ ${a.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td><td>${a.vendas?'R$ '+(a.valor/a.vendas).toLocaleString('pt-BR',{maximumFractionDigits:0}):'—'}</td></tr>`).join('')}</table>`:'';
+  if(!vendSel){ const vp=Object.entries(porVend).sort((a,b)=>b[1].valor-a[1].valor||b[1].cot-a[1].cot); if(vp.length>1) rkEl.innerHTML+=`<div style="font-size:13px;font-weight:700;margin:1rem 0 .4rem">Por vendedor</div><table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">Vendedor</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th><th>Ticket médio</th></tr>${vp.map(([n,v])=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${n}</td><td>${v.cot}</td><td>${v.vendas}</td><td>R$ ${v.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td><td>${v.vendas?'R$ '+(v.valor/v.vendas).toLocaleString('pt-BR',{maximumFractionDigits:0}):'—'}</td></tr>`).join('')}</table>`; }
   if(!linhaSel){ const lp=Object.entries(porLinha).sort((a,b)=>b[1].cot-a[1].cot); if(lp.length) rkEl.innerHTML+=`<div style="font-size:13px;font-weight:700;margin:1rem 0 .4rem">Por linha de produto</div><table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">Linha</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th><th>Ticket médio</th></tr>${lp.map(([n,v])=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${n}</td><td>${v.cot}</td><td>${v.vendas}</td><td>R$ ${v.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td><td>${v.vendas?'R$ '+(v.valor/v.vendas).toLocaleString('pt-BR',{maximumFractionDigits:0}):'—'}</td></tr>`).join('')}</table>`; }
   if(!ord.length){ stEl.textContent='Sem dados nesse período. '+(semCidade?semCidade+' orçamento(s) sem cidade no cliente.':''); mapEl.innerHTML=''; return; }
   _mapaGeoBusy=true;
