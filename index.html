@@ -4225,10 +4225,11 @@ async function limparOrcamentosAntigos(){
     }
     if(antigos.length){
       // 0) guarda só os totais (mês/cidade/linha/vendedor) para o Mapa de calor — se falhar, NÃO apaga nada
-      try{ await arquivarResumoOrcamentos(antigos,1); }
+      let desfazerResumo=null;
+      try{ desfazerResumo=await arquivarResumoOrcamentos(antigos); }
       catch(e){
         console.warn('Arquivo de resumo indisponível; nada foi apagado.',e);
-        if(localStorage.getItem('bandeirante_aviso_resumo')!==hoje){ localStorage.setItem('bandeirante_aviso_resumo',hoje); toast('⚠️ Para guardar o histórico do Mapa antes de apagar orçamentos antigos, rode o SQL resumo_vendas.sql no Supabase. Nada foi apagado.',9000); }
+        if(localStorage.getItem('bandeirante_aviso_resumo')!==hoje){ localStorage.setItem('bandeirante_aviso_resumo',hoje); toast('⚠️ Para guardar o histórico do Mapa antes de apagar orçamentos antigos, rode os SQL resumo_vendas.sql e resumo_chaves.sql no Supabase. Nada foi apagado.',9000); }
         return;
       }
       const blob=new Blob([JSON.stringify({apagados_em:new Date().toISOString(),orcamentos:antigos},null,1)],{type:'application/json'});
@@ -4236,7 +4237,7 @@ async function limparOrcamentosAntigos(){
       a.download='orcamentos-apagados-'+hoje+'.json'; document.body.appendChild(a); a.click(); a.remove();
       // 2) só apaga depois de gerar a cópia
       try{ await sbReq('DELETE','orcamentos',filtro); }
-      catch(e){ try{ await arquivarResumoOrcamentos(antigos,-1); }catch(e2){} throw e; }
+      catch(e){ await desfazerArquivoResumo(desfazerResumo); throw e; }
       toast('🧹 '+antigos.length+' orçamento(s) com mais de 60 dias foram apagados (cópia baixada).',6000);
       orcamentos=orcamentos.filter(o=>!(o.criado_em && o.criado_em<corte));
     }
@@ -5213,6 +5214,8 @@ async function renderAdmin(){
             <option value="30">Últimos 30 dias</option>
             <option value="60" selected>Últimos 60 dias</option>
             <option value="0">Histórico completo (atual + arquivo)</option>
+            <option value="ano-2027">Ano de 2027</option>
+            <option value="ano-2026">Ano de 2026</option>
           </select></div>
       </div>
       <div id="mapa-status" style="font-size:12px;color:var(--text2);margin-bottom:.5rem"></div>
@@ -6148,41 +6151,57 @@ async function _geoEstadosBR(){
     return _geoEstadosCache;
   }catch(e){ return null; }
 }
-function _resumoDeOrcamento(o,porId,mapaL){
-  const c=porId[o.cliente_id];
-  const base={mes:(o.criado_em||'').slice(0,7), cidade:(o.cidade||(c&&c.cidade)||'').trim(), uf:(o.estado||(c&&c.estado)||'').toUpperCase().trim(), vendedor:(o.vendedor||'').trim()};
-  const aprov=o.status==='Aprovado';
-  const vl={}; _itensOrc(o).forEach(it=>{ const l=_linhaDoItem(it,mapaL); vl[l]=(vl[l]||0)+(parseFloat(it.preco)||0)*(parseInt(it.qtd)||1); });
-  const rows=Object.keys(vl).map(l=>Object.assign({},base,{linha:l,cotacoes:1,vendas:aprov?1:0,valor_cotado:vl[l],valor_vendido:aprov?vl[l]:0}));
-  const tot=parseFloat(o.total)||0;
-  rows.push(Object.assign({},base,{linha:'*',cotacoes:1,vendas:aprov?1:0,valor_cotado:tot,valor_vendido:aprov?tot:0}));
-  return rows;
+function _hashChave(str){ // código curto e irreversível (cyrb53) — não guarda nome nem id do cliente
+  let h1=0xdeadbeef,h2=0x41c6ce57;
+  for(let i=0;i<str.length;i++){ const ch=str.charCodeAt(i); h1=Math.imul(h1^ch,2654435761); h2=Math.imul(h2^ch,1597334677); }
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+  h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return (4294967296*(2097151&h2)+(h1>>>0)).toString(16);
 }
-let _resumoArquivoCache=null;
+// Agrupa por cliente + linha de produto + mês: várias cotações = 1 cotação; cada Aprovado = 1 venda.
+function _resumoDeLista(lista,porId,mapaL,jaContadas){
+  jaContadas=jaContadas||new Set();
+  const grupos={};
+  const ord=[...lista].sort((a,b)=>String(a.criado_em||'').localeCompare(String(b.criado_em||'')));
+  ord.forEach((o,idx)=>{
+    const c=porId[o.cliente_id];
+    const mes=(o.criado_em||'').slice(0,7);
+    const base={mes, cidade:(o.cidade||(c&&c.cidade)||'').trim(), uf:(o.estado||(c&&c.estado)||'').toUpperCase().trim(), vendedor:(o.vendedor||'').trim()};
+    const cli=o.cliente_id?('i:'+o.cliente_id):(_normTxt(o.cliente_nome)?('n:'+_normTxt(o.cliente_nome)):('u:'+(o.id||('x'+idx))));
+    const aprov=o.status==='Aprovado';
+    const tot=parseFloat(o.total)||0;
+    const vl={}; _itensOrc(o).forEach(it=>{ const l=_linhaDoItem(it,mapaL); vl[l]=(vl[l]||0)+(parseFloat(it.preco)||0)*(parseInt(it.qtd)||1); });
+    const linhas=Object.keys(vl).sort();
+    const entradas=linhas.map(l=>({linha:l,chaveL:l,valor:vl[l]}));
+    entradas.push({linha:'*',chaveL:'*:'+linhas.join('+'),valor:tot});
+    entradas.forEach(e=>{
+      const hash=_hashChave(cli+'|'+e.chaveL+'|'+mes);
+      const g=grupos[hash]=grupos[hash]||{hash,linha:e.linha,n:0,nAprov:0,valorVend:0};
+      g.base=base; g.valorCot=e.valor; g.n++; if(aprov){ g.nAprov++; g.valorVend+=e.valor; }
+    });
+  });
+  const rows=[], chaves=[];
+  Object.values(grupos).forEach(g=>{
+    chaves.push(g.hash);
+    const ja=jaContadas.has(g.hash);
+    rows.push(Object.assign({},g.base,{linha:g.linha,cotacoes:ja?0:Math.max(1,g.nAprov),vendas:g.nAprov,valor_cotado:ja?0:g.valorCot,valor_vendido:g.valorVend}));
+  });
+  return {rows,chaves};
+}
+let _resumoArquivoCache=null, _chavesArquivoSet=new Set();
 async function carregarResumoArquivo(forcar){
   if(_resumoArquivoCache && !forcar) return _resumoArquivoCache;
   try{ _resumoArquivoCache=await sbGetTudo('resumo_vendas','id.asc'); }catch(e){ _resumoArquivoCache=[]; }
   if(!Array.isArray(_resumoArquivoCache)) _resumoArquivoCache=[];
+  try{ const ch=await sbGetTudo('resumo_chaves','chave.asc'); _chavesArquivoSet=new Set((ch||[]).map(x=>x.chave)); }catch(e){ _chavesArquivoSet=new Set(); }
   return _resumoArquivoCache;
 }
-// Guarda só os totais (mês, cidade, linha, vendedor) dos orçamentos que vão ser apagados.
-// sinal=-1 desfaz (usado se a exclusão falhar depois de arquivar).
-async function arquivarResumoOrcamentos(lista,sinal){
-  sinal=sinal||1;
-  const clis=await sbGetTudo('clientes','id.asc');
-  const porId={}; (clis||[]).forEach(c=>{ porId[c.id]=c; });
-  const mapaL=_mapaLinhasMap();
-  const ag={};
-  lista.forEach(o=>_resumoDeOrcamento(o,porId,mapaL).forEach(r=>{
-    const k=[r.mes,r.cidade,r.uf,r.linha,r.vendedor].join('|');
-    const a=ag[k]=ag[k]||{mes:r.mes,cidade:r.cidade,uf:r.uf,linha:r.linha,vendedor:r.vendedor,cotacoes:0,vendas:0,valor_cotado:0,valor_vendido:0};
-    a.cotacoes+=r.cotacoes; a.vendas+=r.vendas; a.valor_cotado+=r.valor_cotado; a.valor_vendido+=r.valor_vendido;
-  }));
-  const novos=Object.values(ag); if(!novos.length) return;
-  const meses=[...new Set(novos.map(r=>r.mes))].filter(Boolean);
+async function _aplicarDeltasResumo(deltas,sinal){
+  if(!deltas.length) return;
+  const meses=[...new Set(deltas.map(r=>r.mes))].filter(Boolean);
   const exist=await sbReq('GET','resumo_vendas','mes=in.('+meses.map(encodeURIComponent).join(',')+')&limit=100000');
   const ex={}; (exist||[]).forEach(r=>{ ex[[r.mes,r.cidade,r.uf,r.linha,r.vendedor].join('|')]=r; });
-  const saida=novos.map(n=>{
+  const saida=deltas.map(n=>{
     const e=ex[[n.mes,n.cidade,n.uf,n.linha,n.vendedor].join('|')]||{};
     return {mes:n.mes,cidade:n.cidade,uf:n.uf,linha:n.linha,vendedor:n.vendedor,
       cotacoes:Math.max(0,(e.cotacoes||0)+sinal*n.cotacoes), vendas:Math.max(0,(e.vendas||0)+sinal*n.vendas),
@@ -6193,17 +6212,49 @@ async function arquivarResumoOrcamentos(lista,sinal){
   }
   _resumoArquivoCache=null;
 }
-function _agregarCidadesMapa(dias,linhaSel,vendSel){
+// Guarda só os totais (mês, cidade, linha, vendedor) dos orçamentos que vão ser apagados.
+// Devolve um "desfazer" para o caso da exclusão falhar depois de arquivar.
+async function arquivarResumoOrcamentos(lista){
+  const clis=await sbGetTudo('clientes','id.asc');
+  const porId={}; (clis||[]).forEach(c=>{ porId[c.id]=c; });
+  const mapaL=_mapaLinhasMap();
+  const primeira=_resumoDeLista(lista,porId,mapaL,null);
+  const existentes=new Set();
+  for(let i=0;i<primeira.chaves.length;i+=80){
+    const parte=primeira.chaves.slice(i,i+80);
+    const r=await sbReq('GET','resumo_chaves','chave=in.('+parte.map(encodeURIComponent).join(',')+')&select=chave');
+    (r||[]).forEach(x=>existentes.add(x.chave));
+  }
+  const {rows}=_resumoDeLista(lista,porId,mapaL,existentes);
+  const novas=primeira.chaves.filter(h=>!existentes.has(h));
+  for(let i=0;i<novas.length;i+=500){
+    await sbReq('POST','resumo_chaves','on_conflict=chave',novas.slice(i,i+500).map(h=>({chave:h})),{'Prefer':'resolution=ignore-duplicates,return=minimal'});
+  }
+  // junta linhas iguais (mesmo mês/cidade/linha/vendedor)
+  const ag={};
+  rows.forEach(r=>{ const k=[r.mes,r.cidade,r.uf,r.linha,r.vendedor].join('|'); const a=ag[k]=ag[k]||{mes:r.mes,cidade:r.cidade,uf:r.uf,linha:r.linha,vendedor:r.vendedor,cotacoes:0,vendas:0,valor_cotado:0,valor_vendido:0}; a.cotacoes+=r.cotacoes; a.vendas+=r.vendas; a.valor_cotado+=r.valor_cotado; a.valor_vendido+=r.valor_vendido; });
+  const deltas=Object.values(ag);
+  await _aplicarDeltasResumo(deltas,1);
+  _chavesArquivoSet=new Set([..._chavesArquivoSet,...novas]);
+  return {deltas,novas};
+}
+async function desfazerArquivoResumo(u){
+  if(!u) return;
+  try{ await _aplicarDeltasResumo(u.deltas,-1); }catch(e){ console.warn('desfazer totais',e); }
+  for(let i=0;i<u.novas.length;i+=80){
+    try{ await sbReq('DELETE','resumo_chaves','chave=in.('+u.novas.slice(i,i+80).map(encodeURIComponent).join(',')+')'); }catch(e){}
+  }
+  _resumoArquivoCache=null; _chavesArquivoSet=new Set();
+}
+function _agregarCidadesMapa(dias,linhaSel,vendSel,ano){
   const porId={}; (clientes||[]).forEach(c=>{ porId[c.id]=c; });
   const corte=dias?Date.now()-dias*864e5:0;
   const mapaL=_mapaLinhasMap();
-  let rows=[];
-  (orcamentos||[]).forEach(o=>{
-    if(corte && new Date(o.criado_em).getTime()<corte) return;
-    rows=rows.concat(_resumoDeOrcamento(o,porId,mapaL));
-  });
+  const vivos=(orcamentos||[]).filter(o=>!(corte && new Date(o.criado_em).getTime()<corte));
+  let rows=_resumoDeLista(vivos,porId,mapaL,dias?null:_chavesArquivoSet).rows;
   if(!dias) rows=rows.concat(_resumoArquivoCache||[]);
-  const ag={}, porLinha={}, porVend={}; let semCidade=0, total=0;
+  if(ano) rows=rows.filter(r=>String(r.mes||'').startsWith(ano));
+  const ag={}, porLinha={}, porVend={}, porMes={}; let semCidade=0, total=0;
   const alvo=linhaSel||'*';
   rows.forEach(r=>{
     const vn=(r.vendedor||'').trim()||'(sem vendedor)';
@@ -6213,6 +6264,7 @@ function _agregarCidadesMapa(dias,linhaSel,vendSel){
     if(r.linha!=='*'){ const p=porLinha[r.linha]=porLinha[r.linha]||{cot:0,vendas:0,valor:0}; p.cot+=cot; p.vendas+=vendas; p.valor+=valor; }
     if(r.linha!==alvo) return;
     total+=cot;
+    { const pm=porMes[r.mes||'?']=porMes[r.mes||'?']||{cot:0,vendas:0,valor:0}; pm.cot+=cot; pm.vendas+=vendas; pm.valor+=valor; }
     const cid=(r.cidade||'').trim();
     if(!cid){ semCidade+=cot; return; }
     const uf=(r.uf||'').toUpperCase().trim();
@@ -6220,18 +6272,20 @@ function _agregarCidadesMapa(dias,linhaSel,vendSel){
     const a=ag[k]=ag[k]||{cidade:cid,uf,cot:0,vendas:0,valor:0};
     a.cot+=cot; a.vendas+=vendas; a.valor+=valor;
   });
-  return {lista:Object.values(ag), semCidade, total, porLinha, porVend};
+  return {lista:Object.values(ag), semCidade, total, porLinha, porVend, porMes};
 }
 async function renderMapaCalor(){
   if(_mapaGeoBusy) return;
   const stEl=document.getElementById('mapa-status'), mapEl=document.getElementById('mapa-calor'), rkEl=document.getElementById('mapa-ranking');
   if(!mapEl) return;
   const metrica=document.getElementById('mapa-metrica')?.value||'cot';
-  const dias=parseInt(document.getElementById('mapa-periodo')?.value)||0;
+  const per=document.getElementById('mapa-periodo')?.value||'60';
+  const anoSel=(/^ano-(\d{4})$/.exec(per)||[])[1]||'';
+  const dias=anoSel?0:(parseInt(per)||0);
   const linhaSel=document.getElementById('mapa-linha')?.value||'';
   if(!dias) await carregarResumoArquivo();
   const vendSel=document.getElementById('mapa-vendedor')?.value||'';
-  const {lista,semCidade,total,porLinha,porVend}=_agregarCidadesMapa(dias,linhaSel,vendSel);
+  const {lista,semCidade,total,porLinha,porVend,porMes}=_agregarCidadesMapa(dias,linhaSel,vendSel,anoSel);
   const selV=document.getElementById('mapa-vendedor');
   if(selV){ const nv=Object.keys(porVend).sort((a,b)=>a.localeCompare(b,'pt-BR')); const at=selV.value; if(selV.options.length!==nv.length+1 || nv.some((n,i)=>selV.options[i+1].value!==n)){ selV.innerHTML='<option value="">Todos os vendedores</option>'+nv.map(n=>'<option value="'+n.replace(/"/g,'&quot;')+'">'+n+'</option>').join(''); selV.value=nv.includes(at)?at:''; } }
   const selL=document.getElementById('mapa-linha');
@@ -6243,6 +6297,17 @@ async function renderMapaCalor(){
   rkEl.innerHTML=ord.length?`<div style="font-size:13px;font-weight:700;margin-bottom:.4rem">Ranking de cidades — ${nomeMet}</div>
     <table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">#</th><th>Cidade</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th><th>Ticket médio</th></tr>
     ${ord.slice(0,30).map((a,i)=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${i+1}</td><td>${a.cidade}${a.uf?' / '+a.uf:''}</td><td>${a.cot}</td><td>${a.vendas}</td><td>R$ ${a.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td><td>${a.vendas?'R$ '+(a.valor/a.vendas).toLocaleString('pt-BR',{maximumFractionDigits:0}):'—'}</td></tr>`).join('')}</table>`:'';
+  { const ms=Object.keys(porMes).filter(m=>/^\d{4}-\d{2}$/.test(m)).sort();
+    if(ms.length>1 || anoSel){
+      const NM=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+      const lista12=anoSel?Array.from({length:12},(_,i)=>anoSel+'-'+String(i+1).padStart(2,'0')):ms;
+      const vm=m=>{ const x=porMes[m]; return x?(metrica==='valor'?x.valor:(metrica==='vendas'?x.vendas:x.cot)):0; };
+      const mx=Math.max(1,...lista12.map(vm));
+      rkEl.innerHTML=`<div style="font-size:13px;font-weight:700;margin-bottom:.4rem">Evolução mês a mês — ${nomeMet}${anoSel?' ('+anoSel+')':''}</div>`+
+        lista12.map(m=>{ const x=porMes[m]||{cot:0,vendas:0,valor:0}; const v=vm(m); const rot=NM[parseInt(m.slice(5,7))-1]+'/'+m.slice(2,4);
+          const txt=metrica==='valor'?'R$ '+x.valor.toLocaleString('pt-BR',{maximumFractionDigits:0}):String(v);
+          return `<div style="display:flex;align-items:center;gap:8px;font-size:12px;margin:2px 0"><span style="width:44px;color:var(--text2)">${rot}</span><div style="flex:1;background:var(--bg);border-radius:4px;height:14px"><div style="width:${(v/mx*100).toFixed(1)}%;height:14px;border-radius:4px;background:#185FA5"></div></div><span style="width:120px;text-align:right">${txt}</span><span style="width:90px;color:var(--text2);text-align:right">${x.vendas?'TM R$ '+(x.valor/x.vendas).toLocaleString('pt-BR',{maximumFractionDigits:0}):''}</span></div>`; }).join('')+'<div style="height:.75rem"></div>'+rkEl.innerHTML;
+    } }
   if(!vendSel){ const vp=Object.entries(porVend).sort((a,b)=>b[1].valor-a[1].valor||b[1].cot-a[1].cot); if(vp.length>1) rkEl.innerHTML+=`<div style="font-size:13px;font-weight:700;margin:1rem 0 .4rem">Por vendedor</div><table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">Vendedor</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th><th>Ticket médio</th></tr>${vp.map(([n,v])=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${n}</td><td>${v.cot}</td><td>${v.vendas}</td><td>R$ ${v.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td><td>${v.vendas?'R$ '+(v.valor/v.vendas).toLocaleString('pt-BR',{maximumFractionDigits:0}):'—'}</td></tr>`).join('')}</table>`; }
   if(!linhaSel){ const lp=Object.entries(porLinha).sort((a,b)=>b[1].cot-a[1].cot); if(lp.length) rkEl.innerHTML+=`<div style="font-size:13px;font-weight:700;margin:1rem 0 .4rem">Por linha de produto</div><table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:var(--text2)"><th style="padding:4px">Linha</th><th>Cotações</th><th>Vendas</th><th>Valor vendido</th><th>Ticket médio</th></tr>${lp.map(([n,v])=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px">${n}</td><td>${v.cot}</td><td>${v.vendas}</td><td>R$ ${v.valor.toLocaleString('pt-BR',{maximumFractionDigits:0})}</td><td>${v.vendas?'R$ '+(v.valor/v.vendas).toLocaleString('pt-BR',{maximumFractionDigits:0}):'—'}</td></tr>`).join('')}</table>`; }
   if(!ord.length){ stEl.textContent='Sem dados nesse período. '+(semCidade?semCidade+' orçamento(s) sem cidade no cliente.':''); mapEl.innerHTML=''; return; }
