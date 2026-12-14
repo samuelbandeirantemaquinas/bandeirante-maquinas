@@ -944,6 +944,19 @@ function cidadeUfDe(cliente,fieldId){
   return {cidade:((document.getElementById(fieldId)||{}).value||'').trim(), estado:((document.getElementById(p+'-uf')||{}).value||'').toUpperCase()};
 }
 function cidadeUfTexto(p){ const {cidade,estado}=cidadeUfDe(null,p+'-cidade'); return cidade&&estado?cidade+' / '+estado:(cidade||''); }
+function validarClienteObrig(p){
+  const nome=((document.getElementById(p+'-nome')||{}).value||'').trim();
+  const cpfEl=document.getElementById(p+'-cpf');
+  const dig=((cpfEl&&cpfEl.value)||'').replace(/\D/g,'');
+  let falha=null, msg='';
+  const elNome=document.getElementById(p+'-nome');
+  if(nome.length<3){ falha=elNome; msg='⚠️ Informe o nome do cliente.'; }
+  else if(cpfEl && dig.length!==11 && dig.length!==14){ falha=cpfEl; msg='⚠️ Informe o CPF (11 dígitos) ou o CNPJ (14 dígitos) do cliente.'; }
+  if(!falha){ if(elNome) elNome.style.borderColor=''; if(cpfEl) cpfEl.style.borderColor=''; return true; }
+  if(falha){ falha.style.borderColor='#dc3545'; try{ falha.scrollIntoView({block:'center'}); falha.focus(); }catch(e){} }
+  toast(msg,5000);
+  return false;
+}
 function validarCidadeUF(cliente,fieldId){
   const p=fieldId.replace(/-cidade$/,'');
   const su=document.getElementById(p+'-uf'), ci=document.getElementById(fieldId);
@@ -1600,7 +1613,8 @@ async function salvarOrcamentoRasthor(){
   const sel = getRasthorSel();
   if(!sel.length) return;
   const gr=fid=>(document.getElementById(fid)||{}).value||'';
-  if(!validarCidadeUF(rasthorClienteSel,'rc-cidade')) return;
+  if(!validarClienteObrig('rc')) return;
+if(!validarCidadeUF(rasthorClienteSel,'rc-cidade')) return;
   if(!validarPgtoFrete(gr('rc-pgto')||st.pgto||'', gr('rc-frete')||st.frete||'', 'rc-pgto','rc-frete')) return;
   if(!validarFreteCIF(gr('rc-frete')||st.frete||'', getRasthorSel(), 'rc-frete', rasthorClienteSel, 'rc-cidade')) return;
   if(!validarObservacao(gr('rc-obs'), 'rc-obs')) return;
@@ -1652,7 +1666,8 @@ function gerarPDFRasthor(){
   const sel=getRasthorSel();
   if(!sel.length)return;
   const gr=id=>( document.getElementById(id)||{} ).value||'';
-  if(!validarCidadeUF(rasthorClienteSel,'rc-cidade')) return;
+  if(!validarClienteObrig('rc')) return;
+if(!validarCidadeUF(rasthorClienteSel,'rc-cidade')) return;
   if(!validarPgtoFrete(gr('rc-pgto')||st.pgto||'', gr('rc-frete')||st.frete||'', 'rc-pgto','rc-frete')) return;
   if(!validarFreteCIF(gr('rc-frete')||st.frete||'', getRasthorSel(), 'rc-frete', rasthorClienteSel, 'rc-cidade')) return;
   if(!validarObservacao(gr('rc-obs'), 'rc-obs')) return;
@@ -2275,7 +2290,8 @@ async function salvarOrcamentoGenerico(){
   if(!_prodSel) return;
   const {tipo}=_prodSel;
   const gn=fid=>(document.getElementById(fid)||{}).value||'';
-  if(!validarCidadeUF(_cliGenSel,'gn-cidade')) return;
+  if(!validarClienteObrig('gn')) return;
+if(!validarCidadeUF(_cliGenSel,'gn-cidade')) return;
   if(!validarPgtoFrete(gn('gn-pgto')||st.pgto||'', gn('gn-frete')||st.frete||'', 'gn-pgto','gn-frete')) return;
   if(!validarFreteCIF(gn('gn-frete')||st.frete||'', getSelPorTipo(tipo), 'gn-frete', _cliGenSel, 'gn-cidade')) return;
   if(!validarObservacao(gn('gn-obs'), 'gn-obs')) return;
@@ -2328,7 +2344,8 @@ function gerarPDFGenerico(){
   if(!_prodSel) return;
   const {tipo}=_prodSel;
   const gn=fid=>(document.getElementById(fid)||{}).value||'';
-  if(!validarCidadeUF(_cliGenSel,'gn-cidade')) return;
+  if(!validarClienteObrig('gn')) return;
+if(!validarCidadeUF(_cliGenSel,'gn-cidade')) return;
   if(!validarPgtoFrete(gn('gn-pgto')||st.pgto||'', gn('gn-frete')||st.frete||'', 'gn-pgto','gn-frete')) return;
   if(!validarFreteCIF(gn('gn-frete')||st.frete||'', getSelPorTipo(tipo), 'gn-frete', _cliGenSel, 'gn-cidade')) return;
   if(!validarObservacao(gn('gn-obs'), 'gn-obs')) return;
@@ -3660,7 +3677,8 @@ function s6(){
 
 async function salvarOrcamento(){
   if(!validarTrator()) return;
-  if(!validarCidadeUF(st.clienteSel,'cli-cidade')) return;
+  if(!validarClienteObrig('cli')) return;
+if(!validarCidadeUF(st.clienteSel,'cli-cidade')) return;
   if(!validarPgtoFrete(g('cli-pgto')||st.pgto||'', g('cli-frete')||st.frete||'', 'cli-pgto','cli-frete')) return;
   if(!validarFreteCIF(g('cli-frete')||st.frete||'', null, 'cli-frete', st.clienteSel, 'cli-cidade')) return;
   if(!validarObservacao(g('cli-obs')||st.obs||'', 'cli-obs')) return;
@@ -3708,7 +3726,8 @@ async function salvarOrcamento(){
 
 function gerarPDF(){
   if(!validarTrator()) return;
-  if(!validarCidadeUF(st.clienteSel,'cli-cidade')) return;
+  if(!validarClienteObrig('cli')) return;
+if(!validarCidadeUF(st.clienteSel,'cli-cidade')) return;
   if(!validarPgtoFrete(g('cli-pgto')||st.pgto||'', g('cli-frete')||st.frete||'', 'cli-pgto','cli-frete')) return;
   if(!validarFreteCIF(g('cli-frete')||st.frete||'', null, 'cli-frete', st.clienteSel, 'cli-cidade')) return;
   if(!validarObservacao(g('cli-obs')||st.obs||'', 'cli-obs')) return;
@@ -3806,8 +3825,8 @@ function gerarPDF(){
   y += 5;
   drawField('Endereço:', rua?rua.toUpperCase():'', M, y);
   y += 5;
-  const estado = st.clienteSel?.estado||'';
-  const cidadeEstado = [cidade, estado].filter(Boolean).join(' / ').toUpperCase();
+  const _jaTemUF=/\/\s*[A-Za-z]{2}$/.test(cidade);
+  const cidadeEstado = (_jaTemUF?cidade:[cidade, st.clienteSel?.estado||''].filter(Boolean).join(' / ')).toUpperCase();
   drawField('Cidade:', cidadeEstado, M, y);
   drawField('CEP:', cep, W/2, y);
   y += 5;
@@ -4756,8 +4775,8 @@ async function _regenarPDFHistorico(id,o){
   const ie=cli?.ie||'';
   const rua=cli?.rua||'';
   const bairro=cli?.bairro||'';
-  const cidade=cli?.cidade||'';
-  const estadoCli=cli?.estado||'';
+  const cidade=o.cidade||cli?.cidade||'';
+  const estadoCli=o.estado||cli?.estado||'';
   const cep=cli?.cep||'';
   const tel=cli?.tel||'';
   const email=cli?.email||'';
