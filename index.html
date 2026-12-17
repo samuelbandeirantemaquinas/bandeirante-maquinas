@@ -1942,7 +1942,7 @@ function descComOpcao(tipo,p){
   const base = p.desc||'';
   if(ehFlat(p)){ const t = semPneusFlat(p.id)?'Sem pneus':''; return t ? (base?base+' · '+t:t) : base; }
   if(!ehAeradorMaquina(tipo,p)) return base;
-  const h = 'Haste '+(hasteAerador(p.id)==='curvada'?'curvada':'reta') + ' · Profundidade/Espaçamento: '+espacAerador(p.id)+'cm' + (semRolinhoAerador(p.id)?' · Sem rolinho destorroador':'');
+  const h = 'Haste '+(hasteAerador(p.id)==='curvada'?'curvada':'reta') + ' · Profundidade/Espaçamento: '+espacAerador(p.id)+'cm' + (semRolinhoAerador(p.id)?' · Sem rolinho destorroador':' · Com rolinho destorroador');
   return base ? base+' · '+h : h;
 }
 function getSelPorTipo(tipo){
@@ -4280,7 +4280,7 @@ async function excluirCliente(id){
 // ---- HISTÓRICO ----
 // Por padrão o app carrega só os orçamentos mais recentes (mais leve, principalmente no celular).
 // O histórico completo é opcional: botão no fim da lista do Histórico (e ao abrir Performance no Admin).
-const LIMITE_HISTORICO = 100;
+const LIMITE_HISTORICO = 200;
 let _historicoCompleto = false, _historicoTemMais = false;
 async function carregarHistoricoCompleto(){
   if(_historicoCompleto) return;
